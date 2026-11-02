@@ -58,6 +58,7 @@ tool. Re-run this hook's tests when Claude Code changes it (ADR-0036).
 import json
 import os
 import re
+import string
 import sys
 
 # The plugin is flat under hooks/: search_rules.py sits beside this file.
@@ -233,7 +234,7 @@ def _dollar(text, i, subs):
     m = _NAME.match(text, i + 1)
     if m:
         return m.end(), None
-    if i + 1 < n and text[i + 1] in "0123456789?!#$*@-":
+    if i + 1 < n and text[i + 1] in string.digits + "?!#$*@-":
         return i + 2, None
     return i + 1, "$"
 
