@@ -60,6 +60,8 @@ REQUIRED_SOURCES = (
     "site.toml:trusted_binaries.sh",
     "site.toml:trusted_binaries.python3",
     "site.toml:site.display_name",
+    "site.toml:agent_hook.enabled",
+    "site.toml:agent_hook.managed_settings",
 )
 
 
@@ -80,6 +82,10 @@ def site_values(**overrides):
     # reaper's, and a value here that deploy.py has no marker for would be
     # reported as unused rather than silently ignored.
     values[stamp.SITE_PREFIX + "reaper.action"] = data["reaper"]["action"]
+    # The two `[agent_hook]` keys deploy.py reads (ADR-0036); login_hosts is
+    # the hook's own.
+    for key in ("enabled", "managed_settings"):
+        values["%sagent_hook.%s" % (stamp.SITE_PREFIX, key)] = data["agent_hook"][key]
     for key, value in overrides.items():
         full = key if key in ("VERSION", "SITE_SHA256") \
             or key.startswith(stamp.SITE_PREFIX) \
