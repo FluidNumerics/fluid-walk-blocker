@@ -409,7 +409,9 @@ account (ADR-0004):
   the timer is armed. The drop-in names `<prefix>/agent` as a marketplace of
   source `directory`, turns the plugin on in `enabledPlugins`, and sets
   `USE_BUILTIN_RIPGREP=0` in `env`, so the Grep and Glob tools run the `rg`
-  on PATH, which is the shim. Claude Code reads it at the start of every
+  on PATH, which is the shim. That variable is not in Claude Code's
+  documentation; it was read from the tool's own binary (ADR-0036), so
+  re-check it after a Claude Code upgrade. Claude Code reads it at the start of every
   session, from every user's account. With the option off, the deploy
   removes `<prefix>/agent` and a drop-in at that path that is
   walk-blocker's, recognised by its `walk-blocker` marketplace entry, and

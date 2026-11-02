@@ -2973,7 +2973,8 @@ def render_agent_dropin(prefix):
       `directory`, whose `path` must hold `.claude-plugin/marketplace.json`;
     * `enabledPlugins`: the plugin from that marketplace, on;
     * `env`: `USE_BUILTIN_RIPGREP=0`, so the Grep and Glob tools resolve `rg`
-      through PATH, which on the node reaches the shim.
+      through PATH, which on the node reaches the shim. The variable is
+      undocumented, read from the Claude Code binary (ADR-0036).
 
     JSON has no comment, so the drop-in is recognised as this installer's by
     its marketplace entry (`agent_dropin_is_ours`).
