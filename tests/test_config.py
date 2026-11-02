@@ -195,6 +195,10 @@ def test_defaults_fill_a_minimal_site():
         "timer": {"on_calendar": "*:00:30"},
         # The reaper's action has no default either (ADR-0037).
         "reaper": {"action": "report"},
+        # ADR-0036: whether the site runs Claude Code is the site's to say,
+        # and the drop-in's path is needed even with the hook off.
+        "agent_hook": {"enabled": False,
+                       "managed_settings": "/etc/claude-code/managed-settings.d/wb.json"},
     })
     assert site.lookup("install.prefix") == "/usr/local/lib/walk-blocker"
     assert site.lookup("hooks.bash.file") == "/etc/bash.bashrc"
@@ -209,6 +213,7 @@ def test_defaults_fill_a_minimal_site():
     # ADR-0030: the re-assertion cadence has a default; a site that omits
     # it still re-asserts.
     assert site.lookup("timer.reassert_interval_s") == 21600
+    assert site.lookup("agent_hook.login_hosts") == []
 
 
 def test_a_partial_hook_table_is_filled_but_needs_its_file():
@@ -395,6 +400,21 @@ BAD_SITES = [
     ("install.trusted_groups", "svc-log", "array"),
     # ADR-0037: a site decides the reaper's action; neither is a default.
     ("reaper.action", REMOVE, "required property"),
+    # ADR-0036: the table, `enabled` and the drop-in are the site's to state.
+    ("agent_hook", REMOVE, "required property"),
+    ("agent_hook.enabled", REMOVE, "required property"),
+    ("agent_hook.managed_settings", REMOVE, "required property"),
+    ("agent_hook.managed_settings", "/etc/claude-code/managed-settings.d/wb.conf",
+     ".json"),
+    ("agent_hook.managed_settings", "/etc/claude-code/../wb.json", "canonical"),
+    ("agent_hook.managed_settings", "/etc/bash.bashrc", ".json"),
+    ("agent_hook.managed_settings", "relative/wb.json", "pattern"),
+    ("agent_hook.login_hosts", ["login*"], "pattern"),
+    ("agent_hook.login_hosts", ["user@login"], "pattern"),
+    ("agent_hook.login_hosts", ["a b"], "pattern"),
+    ("agent_hook.login_hosts", [""], "pattern"),
+    ("agent_hook.login_hosts", ["login", "login"], "unique"),
+    ("agent_hook.bogus", 1, "Additional properties"),
 ]
 
 
@@ -572,3 +592,33 @@ def test_login_units_are_read_as_a_map_of_unit_leaf_to_label():
         "tailscaled.service": "ssh_tailscale_unregistered"}
     labels = {o["label"] for o in site.lookup("reaper.origins")}
     assert "ssh_tailscale_unregistered" not in labels
+
+
+def test_the_agent_hook_needs_its_dropin_even_when_off():
+    """With the hook off, --system and --uninstall still remove a drop-in an
+    earlier install wrote, so its path is required either way (ADR-0036)."""
+    data = load_example_dict()
+    data["agent_hook"] = {"enabled": False}
+    with pytest.raises(jsonschema.ValidationError) as exc:
+        config.from_dict(data)
+    assert "managed_settings" in str(exc.value)
+    data["agent_hook"]["managed_settings"] = "/etc/claude-code/managed-settings.d/wb.json"
+    site = config.from_dict(data)
+    assert site.lookup("agent_hook.login_hosts") == []
+
+
+def test_the_agent_dropin_may_not_be_a_hook_file():
+    data = load_example_dict()
+    data["hooks"]["fish"]["file"] = "/etc/fish/conf.d/walk-blocker.json"
+    data["agent_hook"]["managed_settings"] = "/etc/fish/conf.d/walk-blocker.json"
+    with pytest.raises(config.ConfigError) as exc:
+        config.from_dict(data)
+    assert exc.value.path == "agent_hook.managed_settings"
+    assert "hooks.fish.file" in exc.value.message
+
+
+def test_login_hosts_are_kept_exactly():
+    data = load_example_dict()
+    data["agent_hook"]["login_hosts"] = ["Login-1.example.org", "l2"]
+    assert config.from_dict(data).lookup("agent_hook.login_hosts") == [
+        "Login-1.example.org", "l2"]

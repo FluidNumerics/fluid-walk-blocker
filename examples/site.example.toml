@@ -100,6 +100,18 @@ enabled = true
 file = "/etc/fish/conf.d/walk-blocker.fish"
 gate = "best-effort"
 
+# The Claude Code plugin that carries Layer 1 to an agent whose Bash, Grep
+# and Glob tools never reach the shim (ADR-0036). Advisory, like the shim.
+[agent_hook]
+enabled = true
+# Exact host names or ssh aliases, as a developer types them after `ssh`.
+# The hook judges the remote half of `ssh HOST CMD` for these against the
+# [[filesystems.mounts]] table above; empty judges local walks only.
+login_hosts = ["login.example.org", "example-login"]
+# Written as root by deploy.py --system; removed by --uninstall, and by
+# --system once enabled is false. Required either way.
+managed_settings = "/etc/claude-code/managed-settings.d/walk-blocker.json"
+
 [trusted_binaries]
 logger = "/usr/bin/logger"
 awk = "/usr/bin/awk"
