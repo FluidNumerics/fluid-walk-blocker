@@ -1,0 +1,36 @@
+# Filesystem walks on @@DISPLAY_NAME@@
+
+This session runs the walk-blocker agent hook (ADR-0036). Some filesystems
+here are expensive to walk: an unbounded `find`, `grep -r`, `rg`, `du` or
+`tree` over one enumerates every inode below its root and slows the
+filesystem for every other user. The hook refuses such a call before it
+runs, with the same rule table the login node's PATH guard applies.
+
+Expensive by type: @@REMOTE_FSTYPES@@. Listed in this site's configuration:
+
+@@MOUNT_LINES@@
+
+A walk is allowed when it is bounded to a depth of @@MAXDEPTH@@ or less (more
+where a mount above allows it), when it stays on the filesystem it starts
+from, or when its root sits at least @@UNSCOPED_DEPTH@@ directory components
+below the mount point.
+
+@@LOGIN_HOSTS_LINE@@
+
+When a walk is refused:
+
+- Scope it: start from the directory you need, not from a mount point or `/`.
+- Bound it: give the tool its depth flag, for example `find PATH -maxdepth
+  @@MAXDEPTH@@` or `rg --max-depth @@MAXDEPTH@@`.
+- Run it off the login node: `walk-job -- find ...` submits the walk to the
+  `@@PARTITION@@` partition under a limit the scheduler enforces (`walk-job
+  -h`).
+
+Never set `@@ESCAPE@@` yourself and never call a tool by its absolute path
+to get past a refusal. The hook is advisory; going around it moves the cost
+onto everyone else on the node. If a walk is genuinely needed, ask the user:
+only the user may set `@@ESCAPE@@=1`, and then the hook asks them.
+
+The guide on the node: @@GUIDE_PATH@@
+
+@@DOCS_LINE@@@@CONTACT_LINE@@walk-blocker @@VERSION@@

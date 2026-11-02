@@ -89,6 +89,7 @@ CONSUMERS = {
         "site.toml:trusted_binaries.timeout", "site.toml:trusted_binaries.sh",
         "site.toml:trusted_binaries.python3",
         "site.toml:site.display_name",
+        "site.toml:agent_hook.enabled", "site.toml:agent_hook.managed_settings",
     ),
     "walk-job": (
         "VERSION",
@@ -127,17 +128,34 @@ CONSUMERS = {
         "site.toml:filesystems.remote_proxy", "site.toml:derived.mount_overrides",
         "site.toml:trusted_binaries.logger", "site.toml:timer.reassert_interval_s",
     ),
+    # Built only when `[agent_hook].enabled` is true; see AGENT_CONSUMERS.
+    "agent/hooks/walk_blocker_hook.py": (
+        "VERSION",
+        "site.toml:filesystems.remote_fstypes", "site.toml:filesystems.remote_proxy",
+        "site.toml:filesystems.maxdepth_allowed", "site.toml:filesystems.unscoped_depth",
+        "site.toml:filesystems.depth_allowance_max", "site.toml:filesystems.mounts",
+        "site.toml:filesystems.mount_table", "site.toml:shim.unwrapped_tools",
+        "site.toml:agent_hook.login_hosts", "site.toml:derived.guide_path",
+        "site.toml:site.display_name", "site.toml:site.docs_url",
+        "site.toml:site.contact",
+    ),
 }
+
+# The CONSUMERS rows that belong to the agent hook (ADR-0036). A build with
+# `[agent_hook].enabled` false emits none of them, and so stamps none.
+AGENT_CONSUMERS = frozenset(rel for rel in CONSUMERS if rel.startswith("agent/"))
 
 # `site.toml:derived.<name>` sources are computed from the config rather
 # than read from it. Each is produced by the SAME function the shim
 # renderer uses, so the two consumers of a derived value cannot drift.
-DERIVED = ("mount_overrides",)
+DERIVED = ("mount_overrides", "guide_path")
 
 # Keys the schema leaves ABSENT when a site omits them. A consumer that
 # stamps one reads the empty string as "not configured" (walk-job omits
-# --qos / --account, and the bfs pin arm, on an empty value).
-OPTIONAL_EMPTY = frozenset(["slurm.qos", "slurm.account", "trusted_binaries.bfs"])
+# --qos / --account, and the bfs pin arm, on an empty value; the agent hook
+# omits its Documentation and Contact lines).
+OPTIONAL_EMPTY = frozenset(["slurm.qos", "slurm.account", "trusted_binaries.bfs",
+                            "site.docs_url", "site.contact"])
 
 KINDS = ("py", "sh")
 
@@ -225,6 +243,12 @@ def _derived_value(site, name):
     if name == "mount_overrides":
         from .render.shim import mount_overrides
         return mount_overrides(site.policy())
+    if name == "guide_path":
+        # The installed path of the users' page, from the constant the
+        # shim's refusal and the page renderer both use.
+        import posixpath
+        from .render.shim import GUIDE_REL
+        return posixpath.join(site.lookup("install.prefix"), GUIDE_REL)
     raise KeyError(SITE_PREFIX + "derived." + name)
 
 
