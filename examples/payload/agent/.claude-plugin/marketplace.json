@@ -1,0 +1,14 @@
+{
+  "name": "walk-blocker",
+  "owner": {
+    "name": "walk-blocker"
+  },
+  "plugins": [
+    {
+      "name": "walk-blocker",
+      "source": "./",
+      "version": "0.3.3",
+      "description": "The walk-blocker agent hook (ADR-0036)."
+    }
+  ]
+}

@@ -353,6 +353,40 @@ group reads **the whole journal**: every service and every user.
 Re-measure when the group's membership changes, or journald's storage
 settings do. Turning the key off and redeploying revokes the grant.
 
+## Decide whether the agent hook ships, and to which hosts
+
+Keys: `[agent_hook].enabled`, `[agent_hook].login_hosts`,
+`[agent_hook].managed_settings`. Decision record: ADR-0036. The table is
+required, and `enabled` and `managed_settings` have no default.
+
+Claude Code's Bash tool runs `find` and `grep` as shell functions, and its
+Grep and Glob tools run a bundled ripgrep, so none of them reaches the shim.
+The agent hook is a Claude Code plugin that applies the same rule table to
+those calls before they run. It is advisory, like the shim.
+
+1. Ask whether the site's users run Claude Code on the node, or reach it
+   with `ssh` from a session that does. If neither, set `enabled = false`.
+   The payload then carries no plugin.
+2. `managed_settings` is the drop-in `deploy.py --system` writes as root to
+   force-enable the plugin for every user. Claude Code reads every `*.json`
+   in `/etc/claude-code/managed-settings.d/` on Linux, so a file there, named
+   for walk-blocker, is the usual choice; `validate` refuses a name that
+   does not end in `.json`. Name it even with the hook off: the install and
+   the uninstall use it to remove a drop-in an earlier install wrote.
+3. `login_hosts` lists the names a developer types after `ssh` to reach the
+   node: each host name and each ssh alias in use, exactly, with no
+   patterns. For those, the hook judges the remote half of `ssh HOST CMD`
+   against `[[filesystems.mounts]]`, so only a mount listed there as
+   `expensive` is judged remotely. List the node's expensive mounts there
+   if remote judgement matters. Leave `login_hosts` empty to judge local
+   walks only.
+4. `python3 deploy.py --system --dry-run` shows the drop-in it would write.
+   Where the plugin is published for developers' own machines is the site's
+   decision; the payload's `agent/` directory is the plugin.
+
+Re-measure when the users' tools change, when a login host or alias is
+added, and when a Claude Code upgrade changes its hook contract (ADR-0036).
+
 ## Choose the re-assertion interval against the journal's retention
 
 Key: `[timer].reassert_interval_s`. Decision records: ADR-0030 and
