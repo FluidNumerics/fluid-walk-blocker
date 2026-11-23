@@ -65,6 +65,12 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+# Run as a script, import without writing __pycache__ beside it: a .pyc there
+# is a file site.lock.json does not name, so a staged payload holding one is
+# refused and --verify reports one in an installed tree. Only as a script:
+# a test that imports this module keeps its own interpreter's setting.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
 import search_rules as R  # noqa: E402
 
 # --------------------------------------------------------------------------

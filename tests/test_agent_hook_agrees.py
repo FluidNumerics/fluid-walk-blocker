@@ -361,6 +361,20 @@ def test_the_hook_runs_as_a_process(hook, interpreter):
     assert run(bash("find /scratch/a/b -name x")) is None
 
 
+def test_the_hook_run_as_a_script_writes_no_bytecode(tmp_path, node_fs):
+    """A `.pyc` beside the hook is a file `site.lock.json` does not name: a
+    staged payload holding one is refused (`extra:`), and `--verify` reports
+    one in an installed tree. Run as `hooks.json` and the runbook run it --
+    `python3 FILE`, no `-I`, no `-B` -- the hook writes none."""
+    path = render_hook(str(tmp_path), fixture_site_data(node_fs["mounts"]))
+    result = subprocess.run(
+        [sys.executable, path], input=json.dumps(bash("find /scratch -name x")).encode(),
+        capture_output=True, env={"PATH": os.environ.get("PATH", "")}, cwd="/")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert [d for d, subdirs, _ in os.walk(str(tmp_path)) if "__pycache__" in subdirs] == []
+
+
 def test_hook_rows_and_matrix_cover_the_wrapper_list():
     """Every wrapper the hook strips appears in a row, so a wrapper added to
     the list without a row is visible here."""
