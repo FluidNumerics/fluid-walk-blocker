@@ -164,8 +164,8 @@ question by question.
 `deploy.py` is argumentless (ADR-0005): every location it writes as root is
 a literal compiled from `[install]` and `[hooks.*]`, `argparse` rejects
 `--prefix` outright, and the shape rules that used to validate flags live
-in the schema and one test over the compiled literals. Once ADR-0036 is
-implemented, `[agent_hook].managed_settings` is one more such literal.
+in the schema and one test over the compiled literals.
+`[agent_hook].managed_settings` is one more such literal (ADR-0036).
 What remains, and
 must, is filesystem-state validation — trust chain, traversability,
 ownership, symlinked hook file, payload marker — because a literal path is
