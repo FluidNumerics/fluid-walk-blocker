@@ -251,9 +251,9 @@ def test_the_grep_and_glob_tools(case_id, tool, tool_input, cwd, expected, hook,
     assert verdict(hook, payload) == expected, case_id
 
 
-@pytest.mark.xfail(strict=True, reason="issue #249: `rg --files` reads its first "
-                   "operand as a pattern, so the Glob tool's path is not charged")
 def test_glob_with_a_path_is_judged_at_the_path(hook):
+    """The Glob tool runs `rg --files PATH`; since issue #249 every operand
+    of `rg --files` is a root, so the walk is charged at PATH, not the cwd."""
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Glob",
                "tool_input": {"pattern": "**/*.py", "path": "/scratch"},
                "cwd": "/var/tmp"}
