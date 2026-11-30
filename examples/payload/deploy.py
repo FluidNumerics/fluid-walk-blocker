@@ -271,6 +271,10 @@ DISPLAY_NAME = 'Example HPC login node'  # GENERATED from site.toml:site.display
 # wrote and write none.
 AGENT_HOOK_ENABLED = True  # GENERATED from site.toml:agent_hook.enabled
 DEFAULT_MANAGED_SETTINGS = '/etc/claude-code/managed-settings.d/walk-blocker.json'  # GENERATED from site.toml:agent_hook.managed_settings
+# Where install.sh looks for the tools the shim wraps. The drop-in sends the
+# Grep and Glob tools to the `rg` on PATH, so with the hook on, `rg` must be
+# one of them: preflight() refuses an install where it does not resolve here.
+TOOL_SEARCH_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'  # GENERATED from site.toml:install.tool_search_path[:]
 AGENT_DIR = "agent"
 # The plugin and the one-plugin marketplace `agent/` is, as the build names
 # them in agent/.claude-plugin/ (a test pins the two spellings together).
@@ -2339,6 +2343,25 @@ def preflight(args, privileged, out=None):
             return 6, checks
         checks.append(Check("agent_dropin", dropin, CHECK_OK))
 
+    # 1d. The agent hook's `rg` (ADR-0036). The drop-in turns off Claude
+    #     Code's bundled ripgrep for every user, so their Grep and Glob run
+    #     the `rg` on PATH, and install.sh links a shim for it only where it
+    #     resolves in [install].tool_search_path. Without one those tools
+    #     would find nothing for anyone, so the install refuses instead.
+    if AGENT_HOOK_ENABLED:
+        rg, blind = agent_rg_on_tool_path(canonical_prefix(args.prefix))
+        if blind is not None:
+            checks.append(Check("agent_rg", TOOL_SEARCH_PATH, CHECK_UNKNOWN, blind))
+            if privileged:
+                return write_unknown_refusal(unknown_so_far(), out=out), checks
+        elif rg is None:
+            write_agent_rg_refusal(out=out)
+            checks.append(Check("agent_rg", TOOL_SEARCH_PATH, CHECK_BLOCKED,
+                                "rg does not resolve"))
+            return 6, checks
+        else:
+            checks.append(Check("agent_rg", rg, CHECK_OK))
+
     # Canonical from here: validate_root_write_paths() rewrites each
     # attribute it was given, and canonical_prefix() is idempotent for the
     # rest, so this spelling is the one every check and message below uses.
@@ -3024,6 +3047,41 @@ def agent_dropin_blocker(path, out=None):
             "deploy.py: refusing %s %s: %s.\n  Move it, or name another path "
             "in [agent_hook].managed_settings.\n" % (AGENT_DROPIN_WHAT, path, bad))
     return bad
+
+
+def agent_rg_on_tool_path(prefix):
+    """(path, None) for the `rg` the shim would wrap, found as install.sh
+    finds a tool: the first non-directory of that name with an execute bit
+    in [install].tool_search_path, skipping the shim's own `<prefix>/bin`.
+    (None, None) when there is none, and (None, reason) when a candidate
+    could not be checked as this user."""
+    shim_bin = os.path.join(prefix, "bin")
+    for directory in TOOL_SEARCH_PATH.split(":"):
+        if not directory or directory == shim_bin:
+            continue
+        candidate = os.path.join(directory, "rg")
+        try:
+            info = os.stat(candidate)
+        except PermissionError as exc:
+            return None, "%s: %s" % (candidate, exc.strerror)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(info.st_mode) and info.st_mode & 0o111:
+            return candidate, None
+    return None, None
+
+
+def write_agent_rg_refusal(out=None):
+    """The hook is on, and the node has no `rg` for the shim to wrap."""
+    out = sys.stderr if out is None else out
+    out.write(
+        "deploy.py: refusing [agent_hook].enabled: rg does not resolve in "
+        "[install].tool_search_path\n  (%s).\n  The managed-settings drop-in "
+        "sets USE_BUILTIN_RIPGREP=0, so every user's Claude\n  Code Grep and "
+        "Glob tools run the rg on PATH, and the shim wraps one only where\n"
+        "  it resolves there: without it they would find nothing. Install "
+        "ripgrep, or\n  turn [agent_hook].enabled off (ADR-0036).\n"
+        % TOOL_SEARCH_PATH)
 
 
 def agent_step(args, env=None):

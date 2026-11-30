@@ -42,6 +42,7 @@ REQUIRED_SOURCES = (
     "site.toml:install.staging_parent",
     "site.toml:install.journal_readable",
     "site.toml:install.tmpfiles_dir",
+    "site.toml:install.tool_search_path[:]",
     "site.toml:hooks.bash.file",
     "site.toml:hooks.bash.enabled",
     "site.toml:hooks.zsh.file",

@@ -213,6 +213,14 @@ def _point_at_tmp(module, tmp_path, monkeypatch):
                         str(tmp_path / "fish-conf.fish"))
     monkeypatch.setattr(deploy, "DEFAULT_MANAGED_SETTINGS",
                         str(tmp_path / "managed-settings.d" / "walk-blocker.json"))
+    # With the agent hook on, the install refuses unless `rg` resolves in
+    # the compiled tool search path (ADR-0036). The suite gives it one here,
+    # so no test depends on whether the machine running it has ripgrep.
+    toolbin = tmp_path / "toolbin"
+    toolbin.mkdir(exist_ok=True)
+    (toolbin / "rg").write_text("#!/bin/sh\nexit 0\n")
+    (toolbin / "rg").chmod(0o755)
+    monkeypatch.setattr(deploy, "TOOL_SEARCH_PATH", str(toolbin))
     # stage_payload() stages under STAGING_PARENT, which is not writable by
     # a test in production. Same seam as the six above.
     staging_parent = tmp_path / "run"
@@ -7235,6 +7243,66 @@ def test_with_the_hook_on_a_file_that_is_not_ours_is_refused(
         assert deploy.system_execute(args) == 6
     assert "not a drop-in walk-blocker wrote" in err.getvalue()
     assert not any(c[:2] == ["systemctl", "disable"] for c in calls)
+
+
+def _no_rg(tmp_path, monkeypatch, shape=None):
+    """A tool search path whose one directory holds no usable `rg`: none at
+    all, a directory of that name, or a file without an execute bit."""
+    toolbin = tmp_path / "toolbin-without-rg"
+    toolbin.mkdir()
+    if shape == "directory":
+        (toolbin / "rg").mkdir()
+    elif shape == "not-executable":
+        (toolbin / "rg").write_text("#!/bin/sh\n")
+        (toolbin / "rg").chmod(0o644)
+    monkeypatch.setattr(deploy, "TOOL_SEARCH_PATH", str(toolbin))
+
+
+@pytest.mark.parametrize("shape", [None, "directory", "not-executable"])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_with_the_hook_on_an_install_without_rg_is_refused(
+        tmp_path, monkeypatch, dry_run, shape):
+    """The drop-in sends every user's Grep and Glob to the `rg` on PATH, and
+    install.sh links one only where it resolves in the tool search path:
+    without it those tools would find nothing, so the install refuses."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch)
+    _no_rg(tmp_path, monkeypatch, shape)
+    args = _args(tmp_path, dry_run=dry_run)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 6
+    assert ("refusing [agent_hook].enabled: rg does not resolve in "
+            "[install].tool_search_path") in err.getvalue()
+    assert not any(c[:2] == ["systemctl", "disable"] for c in calls)
+    assert not os.path.exists(_agent_dropin(args))
+
+
+def test_the_shims_own_bin_is_not_an_rg(tmp_path, monkeypatch):
+    """A link install.sh left in `<prefix>/bin` is the shim, not a tool, and
+    install.sh skips that directory when it looks; so does the check."""
+    args = _args(tmp_path)
+    shim_bin = os.path.join(args.prefix, "bin")
+    os.makedirs(shim_bin)
+    with open(os.path.join(shim_bin, "rg"), "w") as fh:
+        fh.write("#!/bin/sh\n")
+    os.chmod(os.path.join(shim_bin, "rg"), 0o755)
+    monkeypatch.setattr(deploy, "TOOL_SEARCH_PATH", shim_bin)
+    assert deploy.agent_rg_on_tool_path(args.prefix) == (None, None)
+
+
+def test_with_the_hook_off_rg_is_not_required(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    monkeypatch.setattr(deploy, "run", recording_run([]))
+    _agent_hook(monkeypatch, on=False)
+    _no_rg(tmp_path, monkeypatch)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert deploy.system_execute(_args(tmp_path)) == 0
 
 
 @pytest.mark.parametrize("on", [True, False])

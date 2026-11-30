@@ -131,6 +131,23 @@ def test_the_runbook_says_what_system_does_with_the_agent_dropin():
             "drop-in at that path that is walk-blocker's") in text
 
 
+def test_the_runbook_says_the_hook_needs_rg_on_the_tool_path():
+    """ADR-0036: with the hook on, preflight() refuses an install where `rg`
+    does not resolve in [install].tool_search_path, and the runbook says so
+    in the install's text and in the exit 6 row."""
+    body = _read(DEPLOY_PY)
+    step = body[body.index("def preflight("):body.index("# 2. The audit directory")]
+    assert "if AGENT_HOOK_ENABLED:" in step
+    assert "agent_rg_on_tool_path(" in step and "write_agent_rg_refusal(" in step
+    text = _joined(_read(OPERATING))
+    assert ("With the option on, a file there that is not walk-blocker's "
+            "refuses the install (exit 6) before its first command, and so "
+            "does an `rg` that does not resolve in `[install].tool_search_path`"
+            ) in text
+    assert ("or `rg` does not resolve in `[install].tool_search_path` "
+            "(install only)") in text
+
+
 def test_the_runbook_does_not_say_the_uninstall_removes_the_prefix():
     sh = _read(INSTALL_SH)
     arm = sh[sh.index("    uninstall)\n"):]
