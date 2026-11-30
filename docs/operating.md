@@ -584,12 +584,13 @@ disabled. If `systemctl daemon-reload` or `enable --now` then fails, the
 status is that command's own, not 4, because 4 promises that Layer 2 is
 running and here it is not known to be; `deploy.py` says on stderr that
 neither layer can be relied on (issue #145). If the agent hook's step or the
-journal step then fails, the status is 4. The agent hook's step runs after
-the timer is armed, and its failure does not end the run: the journal step
-still runs, and the status is the agent step's own (its command's, or 1 when
-its drop-in could not be written) unless a required hook failed its proof.
-A journal failure after it is reported on stderr only. Under
-`--verify`, drift and an unreadable file together exit 1. The install's dry
+journal step then fails after a required hook failed its proof, the status
+is still 4. The agent hook's step runs after the timer is armed, and its
+failure does not end the run: the journal step still runs, and the status is
+the agent step's own (its command's, or 1 when its drop-in could not be
+written) unless a required hook failed its proof. A journal failure after it
+is reported on stderr only. Under `--verify`, drift and an unreadable file
+together exit 1. The install's dry
 run can report two refusals, from its checks and from the payload check, but
 both are 6. Order, not severity, decides between the uninstall's 5 and 7:
 the helper is checked first, so a bad helper exits 5 whether or not the
