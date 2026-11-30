@@ -547,7 +547,7 @@ _WRAPPER_VALUE_FLAGS = {
     "time": ("-f", "--format", "-o", "--output"),
 }
 
-_SSH_VALUE_FLAGS = frozenset("BbcDEeFIiJLlmOopQRSWw")
+_SSH_VALUE_FLAGS = frozenset("BbcDEeFIiJLlmOoPpQRSWw")
 _SSH_BOOLEAN_FLAGS = frozenset("46AaCfGgKkMNnqsTtVvXxYy")
 
 
