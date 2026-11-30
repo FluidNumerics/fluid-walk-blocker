@@ -342,16 +342,19 @@ def test_a_failed_build_leaves_no_staging_litter_and_the_old_payload(scratch_pay
 
 def test_a_promoted_site_stamps_kill_into_deploy_and_nowhere_else(tmp_path):
     """`[reaper].action` reaches deploy.py as REAPER_ACTION and no other
-    file: the reaper reads its argv, never the key (ADR-0034). A writing
-    build prints the notice; `--check` of the result is silent, because its
-    stdout is the difference list; the example's build says nothing, since
-    the notice is for the other value. And the payload's own dry run,
-    unprivileged, previews the promoted line."""
+    file: the reaper reads its argv, never the key (ADR-0034). The example
+    chooses `kill` (ADR-0037), so its writing build prints the notice;
+    `--check` of the result is silent, because its stdout is the difference
+    list; a `report` site's build says nothing, since the notice is for the
+    other value. And the payload's own dry run, unprivileged, previews the
+    promoted line."""
     site = tmp_path / "site.toml"
-    site.write_text(open(EXAMPLE).read().replace(
-        'action = "report"', 'action = "kill"'), encoding="utf-8")
+    text = open(EXAMPLE).read()
+    assert text.count('action = "kill"') == 1
+    site.write_text(text.replace('action = "kill"', 'action = "report"'),
+                    encoding="utf-8")
     out = tmp_path / "payload"
-    code, stdout, err = _build(site, out)
+    code, stdout, err = _build(EXAMPLE, out)
     assert code == 0 and err == "", err
     assert 'reaper.action = "kill"' in stdout and "--kill" in stdout, stdout
     deploy_text = (out / "deploy.py").read_text()
@@ -360,8 +363,8 @@ def test_a_promoted_site_stamps_kill_into_deploy_and_nowhere_else(tmp_path):
     for name in ("reaper.py", "search_rules.py", "survey.py", "walk-job",
                  "shim/guard.sh", "shim/install.sh", "shim/wrapped_names.sh"):
         assert "reaper.action" not in (out / name).read_text(), name
-    assert _build(site, out, check=True)[:2] == (0, "")
-    code, stdout, _e = _build(EXAMPLE, tmp_path / "example")
+    assert _build(EXAMPLE, out, check=True)[:2] == (0, "")
+    code, stdout, _e = _build(site, tmp_path / "report")
     assert code == 0 and "reaper.action" not in stdout, stdout
 
     r = subprocess.run([sys.executable, str(out / "deploy.py"),
@@ -529,3 +532,81 @@ def test_the_group_keys_reach_only_their_consumers(payload, tmp_path, edit, expe
     for untouched in ("shim/guard.sh", "reaper.py", "shim/wrapped_names.sh"):
         assert filecmp.cmp(str(payload / untouched), str(out / untouched),
                            shallow=False), untouched
+
+
+# ------------------------------------------------------- the agent hook --
+# ADR-0036: `agent/` is emitted only when [agent_hook].enabled is true, and
+# a disabled build is today's payload but for deploy.py's two literals.
+
+AGENT_FILES = (
+    "agent/.claude-plugin/plugin.json", "agent/.claude-plugin/marketplace.json",
+    "agent/hooks/hooks.json", "agent/hooks/walk_blocker_hook.py",
+    "agent/hooks/search_rules.py", "agent/rules.md",
+    "agent/skills/walk-blocker/SKILL.md",
+)
+
+
+def _site_with(tmp_path, old, new):
+    with open(EXAMPLE, encoding="utf-8") as fh:
+        text = fh.read()
+    assert old in text
+    site = tmp_path / "site.toml"
+    site.write_text(text.replace(old, new), encoding="utf-8")
+    return site
+
+
+def test_the_enabled_payload_carries_the_plugin(payload):
+    have = set(_walk(payload))
+    for rel in AGENT_FILES:
+        assert rel in have, rel
+    assert sorted(r for r in have if r.startswith("agent/")) == sorted(AGENT_FILES)
+    assert _mode(payload / "agent" / "hooks" / "walk_blocker_hook.py") == 0o755
+    assert filecmp.cmp(str(payload / "agent" / "hooks" / "search_rules.py"),
+                       paths.rules_file(), shallow=False)
+
+
+def test_the_plugin_manifests_name_the_one_plugin(payload):
+    plugin = json.loads((payload / "agent/.claude-plugin/plugin.json").read_text())
+    market = json.loads((payload / "agent/.claude-plugin/marketplace.json").read_text())
+    assert plugin["name"] == "walk-blocker"
+    assert plugin["version"] == paths.read_version()
+    assert market["name"] == "walk-blocker"
+    assert [p["name"] for p in market["plugins"]] == ["walk-blocker"]
+    assert market["plugins"][0]["source"] == "./"
+    hooks = json.loads((payload / "agent/hooks/hooks.json").read_text())["hooks"]
+    assert set(hooks) == {"PreToolUse", "SessionStart"}
+    assert hooks["PreToolUse"][0]["matcher"] == "Bash|Grep|Glob"
+    for event in hooks.values():
+        command = event[0]["hooks"][0]["command"]
+        assert "${CLAUDE_PLUGIN_ROOT}/hooks/walk_blocker_hook.py" in command
+
+
+def test_the_hook_is_stamped_from_the_site(payload):
+    text = (payload / "agent/hooks/walk_blocker_hook.py").read_text()
+    assert "LOGIN_HOSTS = ('login.example.org', 'example-login')  # GENERATED" in text
+    assert "inodes_used" not in text, "a measured figure is not a judgement key"
+
+
+def test_a_disabled_build_differs_only_in_deploy_py(tmp_path, payload):
+    site = _site_with(tmp_path, "[agent_hook]\nenabled = true",
+                      "[agent_hook]\nenabled = false")
+    out = tmp_path / "off"
+    code, _o, err = _build(site, out)
+    assert code == 0, err
+    on, off = set(_walk(payload)), set(_walk(out))
+    assert off == on - set(AGENT_FILES)
+    differs = [rel for rel in sorted(off) if rel not in ("site.toml", manifest.FILENAME)
+               and (payload / rel).read_bytes() != (out / rel).read_bytes()]
+    assert differs == ["deploy.py"]
+    deploy_off = (out / "deploy.py").read_text()
+    assert "AGENT_HOOK_ENABLED = False  # GENERATED" in deploy_off
+    assert ("DEFAULT_MANAGED_SETTINGS = "
+            "'/etc/claude-code/managed-settings.d/walk-blocker.json'  # GENERATED"
+            in deploy_off)
+
+
+def test_an_agent_template_cannot_leave_a_placeholder():
+    from walk_blocker.render import agent
+    assert "@@" not in agent.render_rules(
+        build.config.load_site(EXAMPLE).policy(), build.config.load_site(EXAMPLE),
+        paths.read_version())

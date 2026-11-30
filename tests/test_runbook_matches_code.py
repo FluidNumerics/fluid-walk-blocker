@@ -105,6 +105,49 @@ def test_the_runbook_lists_the_journal_revocation_the_uninstall_performs():
             "granted to the gids it records (ADR-0026)") in para
 
 
+def test_the_runbook_lists_the_agent_dropin_the_uninstall_removes():
+    """ADR-0036: the uninstall removes the managed-settings drop-in when it
+    is ours, whatever the compiled flag says, and leaves the plugin."""
+    body = _read(DEPLOY_PY)
+    body = body[body.index("def system_uninstall("):]
+    body = body[:body.index("\ndef ", 1)]
+    assert "agent_dropin_is_ours(agent_dropin)" in body
+    assert '"rm", "-f", agent_dropin' in body
+    assert "AGENT_HOOK_ENABLED" not in body, "removal does not depend on the flag"
+    para = _uninstall_paragraph()
+    assert ("removes the agent hook's managed-settings drop-in at "
+            "`[agent_hook].managed_settings` when it is walk-blocker's, whatever "
+            "`[agent_hook].enabled` says now (ADR-0036), and leaves the plugin's "
+            "files with the payload") in para
+
+
+def test_the_runbook_says_what_system_does_with_the_agent_dropin():
+    body = _read(DEPLOY_PY)
+    step = body[body.index("def agent_step("):body.index("# the journal grant")]
+    assert "write_unit(path, render_agent_dropin(" in step
+    assert "elif agent_dropin_is_ours(path):" in step
+    text = _joined(_read(OPERATING))
+    assert ("With the option off, the deploy removes `<prefix>/agent` and a "
+            "drop-in at that path that is walk-blocker's") in text
+
+
+def test_the_runbook_says_the_hook_needs_rg_on_the_tool_path():
+    """ADR-0036: with the hook on, preflight() refuses an install where `rg`
+    does not resolve in [install].tool_search_path, and the runbook says so
+    in the install's text and in the exit 6 row."""
+    body = _read(DEPLOY_PY)
+    step = body[body.index("def preflight("):body.index("# 2. The audit directory")]
+    assert "if AGENT_HOOK_ENABLED:" in step
+    assert "agent_rg_on_tool_path(" in step and "write_agent_rg_refusal(" in step
+    text = _joined(_read(OPERATING))
+    assert ("With the option on, a file there that is not walk-blocker's "
+            "refuses the install (exit 6) before its first command, and so "
+            "does an `rg` that does not resolve in `[install].tool_search_path`"
+            ) in text
+    assert ("or `rg` does not resolve in `[install].tool_search_path` "
+            "(install only)") in text
+
+
 def test_the_runbook_does_not_say_the_uninstall_removes_the_prefix():
     sh = _read(INSTALL_SH)
     arm = sh[sh.index("    uninstall)\n"):]

@@ -82,6 +82,28 @@ registers its sessions under its own scope-naming scheme.
    cgroup file is `unknown`. Both are legitimate, and a rising `other`
    count is the signal that the table is behind the site.
 
+A transport whose login does not register a logind session never reaches a
+session scope: the session shell and everything under it stay in the
+transport daemon's own unit, and the generic `.service` row labels a
+person's walk as a daemon's.
+
+Key: `[reaper].login_units`. Decision record: ADR-0039.
+
+1. For a finding labelled as a service whose owner is a person, read the
+   leaf and argv of the process and each ancestor from `/proc`, and check
+   `loginctl` for a session of that uid. A chain that stays in one service
+   unit with a login shell in it is that shape. A login shell's `argv[0]`
+   starts with `-`, or its argv is exactly `<shell> -l` or
+   `<shell> --login` for a shell the reaper lists (ADR-0039).
+2. Name the unit's bare leaf, such as `tailscaled.service`, in
+   `login_units`, mapped to a label of its own. A process in the unit takes
+   the label only when a login shell is among itself and its ancestors
+   inside the unit; the daemon itself, and a chain with no login shell in
+   it, fall through to `origins`. Choose a label apart from the generic service
+   label, and apart from the session-scope label the same transport gets
+   when its login does register a session: the two differ in where PSI can
+   see them. The default is empty, which leaves every unit to `origins`.
+
 The label is descriptive only; it never enters the kill decision. Match the
 leaf name, never the full path — the path carries another user's session
 id, and the audit log has to stay a document that can be shown to the
@@ -274,16 +296,19 @@ group's membership changes.
 
 ## Decide the reaper's action
 
-Key: `[reaper].action`. Decision records: ADR-0009, ADR-0034.
+Key: `[reaper].action`, required. Decision records: ADR-0009, ADR-0034,
+ADR-0037.
 
-`report`, the default, records every finding and signals nothing. `kill`
+There is no default: a site states one value, and a `site.toml` without it
+is refused. `report` records every finding and signals nothing. `kill`
 makes the unit run `reaper.py --kill`: the reaper signals findings outside
 `NEVER_KILL`, whoever owns the process, up to `max_kills` per poll and with
 `kill_grace_s` between `SIGTERM` and `SIGKILL`. The value is compiled into
 the service unit, so a redeploy carries it; there is nothing to edit on the
 node and nothing there to drift back.
 
-Leave it at `report` for the first deployment. Promote only on evidence:
+The example states `kill`. A site's first deployment usually states
+`report`, and moves to `kill` only on evidence read from that trail:
 
 1. Read the trail for several days of real traffic. Count distinct
    `(verdict, pid, starttime)` keys inside and outside `NEVER_KILL`; rows
@@ -327,6 +352,40 @@ group reads **the whole journal**: every service and every user.
 
 Re-measure when the group's membership changes, or journald's storage
 settings do. Turning the key off and redeploying revokes the grant.
+
+## Decide whether the agent hook ships, and to which hosts
+
+Keys: `[agent_hook].enabled`, `[agent_hook].login_hosts`,
+`[agent_hook].managed_settings`. Decision record: ADR-0036. The table is
+required, and `enabled` and `managed_settings` have no default.
+
+Claude Code's Bash tool runs `find` and `grep` as shell functions, and its
+Grep and Glob tools run a bundled ripgrep, so none of them reaches the shim.
+The agent hook is a Claude Code plugin that applies the same rule table to
+those calls before they run. It is advisory, like the shim.
+
+1. Ask whether the site's users run Claude Code on the node, or reach it
+   with `ssh` from a session that does. If neither, set `enabled = false`.
+   The payload then carries no plugin.
+2. `managed_settings` is the drop-in `deploy.py --system` writes as root to
+   force-enable the plugin for every user. Claude Code reads every `*.json`
+   in `/etc/claude-code/managed-settings.d/` on Linux, so a file there, named
+   for walk-blocker, is the usual choice; `validate` refuses a name that
+   does not end in `.json`. Name it even with the hook off: the install and
+   the uninstall use it to remove a drop-in an earlier install wrote.
+3. `login_hosts` lists the names a developer types after `ssh` to reach the
+   node: each host name and each ssh alias in use, exactly, with no
+   patterns. For those, the hook judges the remote half of `ssh HOST CMD`
+   against `[[filesystems.mounts]]`, so only a mount listed there as
+   `expensive` is judged remotely. List the node's expensive mounts there
+   if remote judgement matters. Leave `login_hosts` empty to judge local
+   walks only.
+4. `python3 deploy.py --system --dry-run` shows the drop-in it would write.
+   Where the plugin is published for developers' own machines is the site's
+   decision; the payload's `agent/` directory is the plugin.
+
+Re-measure when the users' tools change, when a login host or alias is
+added, and when a Claude Code upgrade changes its hook contract (ADR-0036).
 
 ## Choose the re-assertion interval against the journal's retention
 

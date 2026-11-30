@@ -43,9 +43,16 @@ def _scalar(value):
     raise TypeError(type(value))
 
 
+def _key(key):
+    # A key with a dot in it -- a unit name in `[reaper].login_units` -- is a
+    # dotted key when bare, so it is quoted; a JSON string is a valid TOML
+    # quoted key.
+    return key if re.match(r"^[A-Za-z0-9_-]+$", key) else json.dumps(key)
+
+
 def _inline(value):
     if isinstance(value, dict):
-        return "{ " + ", ".join("%s = %s" % (k, _inline(v)) for k, v in value.items()) + " }"
+        return "{ " + ", ".join("%s = %s" % (_key(k), _inline(v)) for k, v in value.items()) + " }"
     return _scalar(value)
 
 
@@ -58,7 +65,7 @@ def dump_toml(data, prefix=""):
                 and prefix != "reaper":
             arrays.append((key, value))
         else:
-            lines.append("%s = %s" % (key, _scalar(value) if not isinstance(value, list)
+            lines.append("%s = %s" % (_key(key), _scalar(value) if not isinstance(value, list)
                                        else "[" + ", ".join(_inline(v) for v in value) + "]"))
     out = "\n".join(lines) + ("\n" if lines else "")
     for key, value in tables:
@@ -132,7 +139,14 @@ def test_every_property_has_a_description():
 def test_every_object_forbids_unknown_keys():
     def walk(node, path):
         if isinstance(node, dict):
-            if node.get("type") == "object" or "properties" in node:
+            if "propertyNames" in node:
+                # A map (`[reaper].login_units`): its keys are the site's own
+                # names, so they are constrained by pattern rather than
+                # enumerated, and every value still has a schema.
+                assert "properties" not in node, path
+                assert isinstance(node.get("additionalProperties"), dict), path
+                assert node["propertyNames"].get("pattern"), path
+            elif node.get("type") == "object" or "properties" in node:
                 assert node.get("additionalProperties") is False, path
             for k, v in node.items():
                 walk(v, path + "/" + k)
@@ -179,6 +193,12 @@ def test_defaults_fill_a_minimal_site():
         "install": {"spool_group": "wbaudit", "trusted_groups": []},
         "slurm": {"partition": "p"},
         "timer": {"on_calendar": "*:00:30"},
+        # The reaper's action has no default either (ADR-0037).
+        "reaper": {"action": "report"},
+        # ADR-0036: whether the site runs Claude Code is the site's to say,
+        # and the drop-in's path is needed even with the hook off.
+        "agent_hook": {"enabled": False,
+                       "managed_settings": "/etc/claude-code/managed-settings.d/wb.json"},
     })
     assert site.lookup("install.prefix") == "/usr/local/lib/walk-blocker"
     assert site.lookup("hooks.bash.file") == "/etc/bash.bashrc"
@@ -186,11 +206,14 @@ def test_defaults_fill_a_minimal_site():
     assert site.lookup("filesystems.mounts") == []
     assert [o["label"] for o in site.lookup("reaper.origins")] == [
         "ssh_seated", "ssh_seatless", "container", "systemd_service", "init"]
+    # ADR-0039: no login unit is assumed; a site names its own.
+    assert site.lookup("reaper.login_units") == {}
     assert "bfs" not in site.data["trusted_binaries"]
     assert site.derived()["timer_floor_s"] == 160
     # ADR-0030: the re-assertion cadence has a default; a site that omits
     # it still re-asserts.
     assert site.lookup("timer.reassert_interval_s") == 21600
+    assert site.lookup("agent_hook.login_hosts") == []
 
 
 def test_a_partial_hook_table_is_filled_but_needs_its_file():
@@ -345,6 +368,16 @@ BAD_SITES = [
     ("timer.reassert_interval_s", "21600", "integer"),
     ("timer.reassert_interval_s", 21600.5, "integer"),
     ("reaper.origins[0].pattern", "(", "compile"),
+    # ADR-0039: a login unit is a bare leaf name mapping to an origin label.
+    ("reaper.login_units", {"system.slice/tailscaled.service": "ssh_x"},
+     "does not match"),
+    ("reaper.login_units", {"": "ssh_x"}, "does not match"),
+    ("reaper.login_units", {"tailscaled.service": "Tailscale SSH"},
+     "does not match"),
+    ("reaper.login_units", {"tailscaled.service": 1}, "string"),
+    ("reaper.login_units", {"tailscaled.service\n": "ssh_x"},
+     "control character"),
+    ("reaper.login_units", ["tailscaled.service"], "object"),
     ("hooks.bash.file", REMOVE, "required (even when"),
     ("hooks.fish.package", "fish", "Additional properties"),
     ("site.display_name", "Example 100% HPC", "pattern"),
@@ -365,6 +398,23 @@ BAD_SITES = [
     ("install.trusted_groups", ["a b"], "pattern"),
     ("install.trusted_groups", ["svc-log", "svc-log"], "unique"),
     ("install.trusted_groups", "svc-log", "array"),
+    # ADR-0037: a site decides the reaper's action; neither is a default.
+    ("reaper.action", REMOVE, "required property"),
+    # ADR-0036: the table, `enabled` and the drop-in are the site's to state.
+    ("agent_hook", REMOVE, "required property"),
+    ("agent_hook.enabled", REMOVE, "required property"),
+    ("agent_hook.managed_settings", REMOVE, "required property"),
+    ("agent_hook.managed_settings", "/etc/claude-code/managed-settings.d/wb.conf",
+     ".json"),
+    ("agent_hook.managed_settings", "/etc/claude-code/../wb.json", "canonical"),
+    ("agent_hook.managed_settings", "/etc/bash.bashrc", ".json"),
+    ("agent_hook.managed_settings", "relative/wb.json", "pattern"),
+    ("agent_hook.login_hosts", ["login*"], "pattern"),
+    ("agent_hook.login_hosts", ["user@login"], "pattern"),
+    ("agent_hook.login_hosts", ["a b"], "pattern"),
+    ("agent_hook.login_hosts", [""], "pattern"),
+    ("agent_hook.login_hosts", ["login", "login"], "unique"),
+    ("agent_hook.bogus", 1, "Additional properties"),
 ]
 
 
@@ -405,32 +455,42 @@ def test_an_empty_trusted_groups_list_is_allowed_and_names_are_kept():
     assert site.lookup("install.spool_group") == "wb_read-1"
 
 
-def test_the_reaper_action_is_a_closed_set_with_a_report_default():
+def test_the_reaper_action_is_a_closed_set_with_no_default():
     """`report` or `kill` and nothing else -- the retired `--kill-others` has
-    no value here -- and a site that omits the key ships report-only
-    (ADR-0034)."""
+    no value here (ADR-0034) -- and a site that omits the key, or the whole
+    `[reaper]` table, is refused rather than given either action (ADR-0037)."""
     data = load_example_dict()
     data["reaper"]["action"] = "kill_others"
     with pytest.raises(jsonschema.ValidationError) as exc:
         config.from_dict(data)
     assert list(exc.value.absolute_path) == ["reaper", "action"], exc.value
-    data = load_example_dict()
-    del data["reaper"]["action"]
-    assert config.from_dict(data).lookup("reaper.action") == "report"
+    reaper = config.load_schema()["properties"]["reaper"]
+    assert "default" not in reaper["properties"]["action"]
+    assert reaper["required"] == ["action"]
+    for drop in (lambda d: d["reaper"].pop("action"), lambda d: d.pop("reaper")):
+        data = load_example_dict()
+        drop(data)
+        with pytest.raises(jsonschema.ValidationError) as exc:
+            config.from_dict(data)
+        assert list(exc.value.absolute_path) == ["reaper"], exc.value
+        assert "'action' is a required property" in exc.value.message
 
 
 def test_validate_prints_the_kill_notice_only_for_kill(tmp_path, capsys):
     """One stdout line, not a failure and not stderr: the value is valid,
     and the line is for whoever reads the build log (ADR-0034)."""
+    # The example chooses kill (ADR-0037), so it carries the notice.
     assert cli.main(["validate", "--site", EXAMPLE]) == 0
-    assert "reaper.action" not in capsys.readouterr().out
-    site = tmp_path / "site.toml"
-    site.write_text(open(EXAMPLE).read().replace(
-        'action = "report"', 'action = "kill"'), encoding="utf-8")
-    assert cli.main(["validate", "--site", str(site)]) == 0
     captured = capsys.readouterr()
     assert 'reaper.action = "kill"' in captured.out and "--kill" in captured.out
     assert captured.err == ""
+    site = tmp_path / "site.toml"
+    text = open(EXAMPLE).read()
+    assert text.count('action = "kill"') == 1
+    site.write_text(text.replace('action = "kill"', 'action = "report"'),
+                    encoding="utf-8")
+    assert cli.main(["validate", "--site", str(site)]) == 0
+    assert "reaper.action" not in capsys.readouterr().out
 
 
 def test_neither_group_key_has_a_default():
@@ -522,3 +582,43 @@ def test_journal_readable_refuses_a_group_systemd_already_grants(group):
     if group != "root":
         data["install"]["journal_readable"] = False
         config.from_dict(data)
+
+
+def test_login_units_are_read_as_a_map_of_unit_leaf_to_label():
+    """ADR-0039: the example names one login unit, and the key is the unit's
+    leaf name whole -- a dot in it is part of the name, not a TOML table."""
+    site = config.load_site(os.path.join(ROOT, "examples", "site.example.toml"))
+    assert site.lookup("reaper.login_units") == {
+        "tailscaled.service": "ssh_tailscale_unregistered"}
+    labels = {o["label"] for o in site.lookup("reaper.origins")}
+    assert "ssh_tailscale_unregistered" not in labels
+
+
+def test_the_agent_hook_needs_its_dropin_even_when_off():
+    """With the hook off, --system and --uninstall still remove a drop-in an
+    earlier install wrote, so its path is required either way (ADR-0036)."""
+    data = load_example_dict()
+    data["agent_hook"] = {"enabled": False}
+    with pytest.raises(jsonschema.ValidationError) as exc:
+        config.from_dict(data)
+    assert "managed_settings" in str(exc.value)
+    data["agent_hook"]["managed_settings"] = "/etc/claude-code/managed-settings.d/wb.json"
+    site = config.from_dict(data)
+    assert site.lookup("agent_hook.login_hosts") == []
+
+
+def test_the_agent_dropin_may_not_be_a_hook_file():
+    data = load_example_dict()
+    data["hooks"]["fish"]["file"] = "/etc/fish/conf.d/walk-blocker.json"
+    data["agent_hook"]["managed_settings"] = "/etc/fish/conf.d/walk-blocker.json"
+    with pytest.raises(config.ConfigError) as exc:
+        config.from_dict(data)
+    assert exc.value.path == "agent_hook.managed_settings"
+    assert "hooks.fish.file" in exc.value.message
+
+
+def test_login_hosts_are_kept_exactly():
+    data = load_example_dict()
+    data["agent_hook"]["login_hosts"] = ["Login-1.example.org", "l2"]
+    assert config.from_dict(data).lookup("agent_hook.login_hosts") == [
+        "Login-1.example.org", "l2"]

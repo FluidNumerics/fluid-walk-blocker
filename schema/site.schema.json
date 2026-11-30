@@ -10,7 +10,8 @@
     "site",
     "install",
     "slurm",
-    "timer"
+    "timer",
+    "agent_hook"
   ],
   "$defs": {
     "sink_path": {
@@ -500,7 +501,10 @@
     "reaper": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Layer 2, the periodic backstop. It scans and classifies the whole process table every poll; PSI corroborates and never gates (ADR-0009). Its default action is `--report`.",
+      "description": "Layer 2, the periodic backstop. It scans and classifies the whole process table every poll; PSI corroborates and never gates (ADR-0009). Its action is the site's to choose and has no default (ADR-0037).",
+      "required": [
+        "action"
+      ],
       "properties": {
         "cgroup_root": {
           "$ref": "#/$defs/sink_path",
@@ -541,7 +545,7 @@
               "label": "init"
             }
           ],
-          "description": "Ordered `{pattern, label}` pairs mapping a process's cgroup leaf name to a descriptive origin; first match wins, no match is `other`. Add one per ssh transport or container runtime the site runs. Origin never feeds the kill decision (ADR-0003).",
+          "description": "Ordered `{pattern, label}` pairs mapping a process's cgroup leaf name to a descriptive origin; first match wins, no match is `other`. Add one per session-scope naming scheme or container runtime the site runs; a transport whose login registers no logind session stays in its daemon's unit and is named in `login_units` instead. Origin never feeds the kill decision (ADR-0003).",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -560,6 +564,19 @@
                 "description": "The origin label recorded in the finding, lower-case with underscores."
               }
             }
+          }
+        },
+        "login_units": {
+          "type": "object",
+          "default": {},
+          "description": "Service units that carry logins without registering a logind session, keyed by the bare unit leaf name (for example an ssh transport's own daemon unit) and mapping to an origin label. A process in that unit takes the label only when a login shell (argv[0] starting with `-`, or argv exactly `<shell> -l` or `<shell> --login` for a shell the reaper lists) is among itself and its ancestors inside the unit; otherwise the `origins` table decides, so the daemon itself stays a service. Use a label distinct from the generic service label. Origin never feeds the kill decision (ADR-0039).",
+          "propertyNames": {
+            "pattern": "^[^/]+$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z_]+$",
+            "description": "The origin label recorded for a login inside this unit, lower-case with underscores."
           }
         },
         "traversal_budget_s": {
@@ -604,8 +621,7 @@
         "action": {
           "type": "string",
           "enum": ["report", "kill"],
-          "default": "report",
-          "description": "What the unit runs the reaper with. `report` renders `--report`: every finding is recorded and nothing is signalled. `kill` renders `--kill`: the reaper signals every finding outside `NEVER_KILL`, whoever owns the process, within `max_kills` and `kill_grace_s`. Compiled into the service unit's `ExecStart` by `deploy.py`, so a redeploy carries the decision instead of reverting it; the reaper itself reads only its argv. Set it only after the trail has been read against real traffic (ADR-0009, \"Re-measure when\"); `validate` and `build` print a notice when it is `kill` (ADR-0034)."
+          "description": "What the unit runs the reaper with, and required: it has no default, because neither action is safe to take by omission (ADR-0037). `report` renders `--report`: every finding is recorded and nothing is signalled. `kill` renders `--kill`: the reaper signals every finding outside `NEVER_KILL`, whoever owns the process, within `max_kills` and `kill_grace_s`. Compiled into the service unit's `ExecStart` by `deploy.py`, so a redeploy carries the decision instead of reverting it; the reaper itself reads only its argv. Choose `kill` only after the trail has been read against real traffic (ADR-0009, \"Re-measure when\"); `validate` and `build` print a notice when it is `kill` (ADR-0034)."
         },
         "settle_s": {
           "type": "number",
@@ -685,6 +701,36 @@
           "maximum": 604800,
           "default": 21600,
           "description": "Seconds between re-assertions of Layer 1's standing conditions (ADR-0030). Choose at most half the shortest journal retention window measured on the target node; repetition is the safe direction. The effective cadence is this value rounded up to the next poll."
+        }
+      }
+    },
+    "agent_hook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "managed_settings"
+      ],
+      "description": "The agent hook (ADR-0036): a Claude Code plugin that carries Layer 1's rule table to a caller that never reaches the PATH shim. Advisory, like the shim. The table is required: `enabled` and `managed_settings` have no default, so a site that does not run Claude Code says so and still names the drop-in an earlier install may have written.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the build emits `agent/` and `deploy.py --system` installs it with the managed-settings drop-in. No default: whether the site's users run Claude Code is a fact about the site. With it false the payload is today's, and the install removes a drop-in of ours if one is there."
+        },
+        "login_hosts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$",
+            "description": "One host name or ssh alias, exactly as a developer types it after `ssh` (any `user@` is removed before the comparison). No patterns."
+          },
+          "default": [],
+          "description": "The hosts whose remote half of `ssh HOST CMD` the hook judges, against the compiled `[[filesystems.mounts]]` table rather than the local mount table. Exact names only, compared word for word. Empty: the hook judges only local walks, and the remote half of every ssh goes unjudged."
+        },
+        "managed_settings": {
+          "$ref": "#/$defs/sink_path",
+          "description": "The Claude Code managed-settings drop-in `deploy.py --system` writes as root, which force-enables the plugin from `[install].prefix` and sets `USE_BUILTIN_RIPGREP=0`. A root-write sink (ADR-0005). Required even when `enabled` is false, so `--system` and `--uninstall` can remove one an earlier install wrote. Claude Code reads `*.json` files in `/etc/claude-code/managed-settings.d/` on Linux."
         }
       }
     }

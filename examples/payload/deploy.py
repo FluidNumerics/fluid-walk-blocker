@@ -76,8 +76,8 @@ considered and rejected (ADR-0006).
 `--system` and `--system --dry-run` make the SAME checks, from the
 same `preflight()`: the arguments are the compiled literals, the reader
 group resolves and every listed service group is proven to hold no person
-(ADR-0025), the seven root-write locations sit in a trusted chain (and the
-hook files and the journal drop-in are plain root-owned regular files), the audit directory is
+(ADR-0025), the eight root-write locations sit in a trusted chain (and the
+hook files and the two drop-ins are plain root-owned regular files), the audit directory is
 usable and not writable beyond root, the prefix is reachable by the users
 Layer 1 exists for, the prefix is not somebody else's populated directory, and the parent the
 payload snapshot is staged under is a directory in a trusted chain. The
@@ -142,7 +142,7 @@ __version__ = '0.4.0'  # GENERATED from VERSION
 # reads the payload's, the install reads its root-only snapshot's, and both
 # refuse unless the lock names this digest and every payload file hashes to
 # its entry (ADR-0029). It catches a bad copy, not the payload's owner.
-SITE_SHA256 = 'b8a9380cc8894977fc6f0573bcf80cd50ff6e1d7d6fdd1a28a5df9c0173c7644'  # GENERATED from SITE_SHA256
+SITE_SHA256 = '387fb1b1059d6f5fdac241cd5d4f1f7ee428d7a43d485b04c8af2666165a1b73'  # GENERATED from SITE_SHA256
 
 # The payload IS the directory this file is in.
 REPO = os.path.dirname(os.path.abspath(__file__))
@@ -250,7 +250,7 @@ RELINK_KILL_AFTER_S = 10  # GENERATED from site.toml:timer.relink_kill_after_s
 # from the installed unit, so a redeploy carries the site's decision instead
 # of reverting it to the default -- which is what a hand-edited unit did on
 # every install before this (ADR-0034). The reaper reads only its argv.
-REAPER_ACTION = 'report'  # GENERATED from site.toml:reaper.action
+REAPER_ACTION = 'kill'  # GENERATED from site.toml:reaper.action
 REAPER_FLAGS = {"report": "--report", "kill": "--kill"}
 REAPER_VERBS = {"report": "report", "kill": "report and stop"}
 
@@ -262,6 +262,24 @@ TRUSTED_PYTHON3 = '/usr/bin/python3'  # GENERATED from site.toml:trusted_binarie
 
 # `[site]`: how the site names this node in the unit descriptions.
 DISPLAY_NAME = 'Example HPC login node'  # GENERATED from site.toml:site.display_name
+
+# `[agent_hook]` (ADR-0036): the Claude Code plugin, installed as `agent/`
+# under the prefix, and the managed-settings drop-in that force-enables it
+# for every user of the node. The drop-in is a root-write sink like the hook
+# files, so its path is compiled and checked whether or not the hook is on:
+# with it off, --system and --uninstall remove a drop-in an earlier install
+# wrote and write none.
+AGENT_HOOK_ENABLED = True  # GENERATED from site.toml:agent_hook.enabled
+DEFAULT_MANAGED_SETTINGS = '/etc/claude-code/managed-settings.d/walk-blocker.json'  # GENERATED from site.toml:agent_hook.managed_settings
+# Where install.sh looks for the tools the shim wraps. The drop-in sends the
+# Grep and Glob tools to the `rg` on PATH, so with the hook on, `rg` must be
+# one of them: preflight() refuses an install where it does not resolve here.
+TOOL_SEARCH_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'  # GENERATED from site.toml:install.tool_search_path[:]
+AGENT_DIR = "agent"
+# The plugin and the one-plugin marketplace `agent/` is, as the build names
+# them in agent/.claude-plugin/ (a test pins the two spellings together).
+AGENT_MARKETPLACE = "walk-blocker"
+AGENT_PLUGIN_KEY = "walk-blocker@walk-blocker"
 
 SERVICE_UNIT = "walk-blocker.service"
 # install.sh --system's `verify_hooks || exit 4`: a required hook could not be
@@ -289,7 +307,8 @@ TIMER_UNIT = "walk-blocker.timer"
 PAYLOAD_MARKER = ".walk-blocker-payload"
 INSTALLED_ENTRIES = ("reaper.py", "search_rules.py", "survey.py", "walk-job",
                      "shim", "docs", "README.md", "LICENSE", "site.toml",
-                     "site.lock.json", PAYLOAD_MARKER)
+                     "site.lock.json", PAYLOAD_MARKER) + (
+                         (AGENT_DIR,) if AGENT_HOOK_ENABLED else ())
 
 # Everything system_execute() copies out of the payload, as
 # (payload-relative path, is-a-directory, installed mode). Listed rather
@@ -314,6 +333,9 @@ INSTALLED_ENTRIES = ("reaper.py", "search_rules.py", "survey.py", "walk-job",
 #                   against the lock. That read decides nothing -- a lock it
 #                   cannot parse is exit 4 and no verdict, which is exactly
 #                   the answer the reaper's rejected reader could not have had
+#   agent/          the Claude Code plugin (ADR-0036), only in a payload built
+#                   with [agent_hook].enabled; the drop-in points Claude Code
+#                   at it here
 PAYLOAD_SOURCES = (
     ("reaper.py", False, "0755"),
     ("search_rules.py", False, "0644"),
@@ -327,7 +349,7 @@ PAYLOAD_SOURCES = (
     ("site.lock.json", False, "0644"),
     ("shim", True, None),
     ("docs", True, None),
-)
+) + (((AGENT_DIR, True, None),) if AGENT_HOOK_ENABLED else ())
 
 # The members of a directory entry that are executed directly, with the mode
 # each is installed at -- the same as the build gives them. `cp -a` keeps the
@@ -341,7 +363,8 @@ PAYLOAD_MEMBER_MODES = (
     ("shim/guard.sh", "0755"),
     ("shim/install.sh", "0755"),
     ("shim/measure.sh", "0755"),
-)
+) + (((AGENT_DIR + "/hooks/walk_blocker_hook.py", "0755"),)
+     if AGENT_HOOK_ENABLED else ())
 
 # The hook files, with the shell each belongs to and the module constant
 # that says whether the site enabled it. Read through hook_table() rather
@@ -376,7 +399,7 @@ def all_hook_files(args, fish=None):
 
 
 def default_paths():
-    """The seven root-write locations as an args-shaped mapping.
+    """The eight root-write locations as an args-shaped mapping.
 
     Read through a function rather than captured at import, so a test that
     moves a constant is reflected here.
@@ -389,11 +412,12 @@ def default_paths():
         "bashrc_file": DEFAULT_BASHRC_FILE,
         "zshenv_file": DEFAULT_ZSHENV_FILE,
         "fish_conf_file": DEFAULT_FISH_CONF_FILE,
+        "managed_settings": DEFAULT_MANAGED_SETTINGS,
     }
 
 
 def not_a_default(args):
-    """Which of the seven paths in `args` is not the compiled literal, or None.
+    """Which of the eight paths in `args` is not the compiled literal, or None.
 
     The last line of defence rather than the first: main() offers no flags,
     so reaching this needs a caller inside the module. It stays because "the
@@ -878,6 +902,20 @@ def system_preview(args, env=None):
               % DEFAULT_SPOOL_GROUP)
         print("# is off). A drop-in an earlier deploy left at %s" % dropin)
         print("# is removed, and the gids it names are revoked (ADR-0026).")
+    print()
+    agent_dropin = canonical_prefix(args.managed_settings)
+    if AGENT_HOOK_ENABLED:
+        print("# The Claude Code plugin is installed at %s and"
+              % os.path.join(prefix, AGENT_DIR))
+        print("# force-enabled for every user of this node by this managed-settings")
+        print("# drop-in, which also sends the Grep and Glob tools' rg through")
+        print("# PATH to the shim (ADR-0036). Written after the timer is armed:")
+        print("# --- %s ---" % agent_dropin)
+        print(render_agent_dropin(prefix).rstrip("\n"))
+    else:
+        print("# The Claude Code agent hook is NOT installed ([agent_hook].enabled")
+        print("# is off). A drop-in of ours an earlier deploy left at")
+        print("# %s is removed; a file there that is not ours is left." % agent_dropin)
     print()
     # Every check the install runs, from the same function -- so a preview
     # cannot advertise a command that is going to refuse. install.sh's own
@@ -1885,7 +1923,7 @@ def write_audit_dir_refusal(spool, bad, out=sys.stderr):
         # fabricates that line has advertised deleting a stranger's data.
 
 
-# Which of the seven paths is a directory and which is a file. Only that
+# Which of the eight paths is a directory and which is a file. Only that
 # distinction survives from the predecessor's five-column table: the shape
 # checks it also carried (absolute, unit-embeddable, shell-safe) are now
 # properties of the literals, asserted by the schema at build and by one
@@ -1898,6 +1936,10 @@ PATH_KINDS = (
     ("bashrc_file",    "file"),
     ("zshenv_file",    "file"),
     ("fish_conf_file", "file"),
+    # Its directory's chain here; the leaf, like the journal drop-in's, in
+    # preflight() and the uninstall: it is not sourced, and a hook file's
+    # leaf checks and wording are not its.
+    ("managed_settings", "dropin"),
 )
 
 
@@ -2250,11 +2292,11 @@ def preflight(args, privileged, out=None):
     args.spool_gid = spool_gid
     args.spool_trusted_gids = trusted_gids
 
-    # 1. The seven root-write locations: a trusted chain end to end, and for
+    # 1. The eight root-write locations: a trusted chain end to end, and for
     #    the three hook FILES the leaf's type and ownership as well. Scoped
     #    to the paths this process can actually inspect, so an unprivileged
     #    preview still checks the ones it can see rather than giving up on
-    #    all seven.
+    #    all eight.
     inspectable = []
     for attr, _kind in PATH_KINDS:
         if attr == "spool_dir" and groups_unknown:
@@ -2289,6 +2331,36 @@ def preflight(args, privileged, out=None):
             checks.append(Check("journal_dropin", dropin, CHECK_BLOCKED, bad))
             return 6, checks
         checks.append(Check("journal_dropin", dropin, CHECK_OK))
+
+    # 1c. The agent hook's drop-in (ADR-0036), on or off: the install writes
+    #     it or removes one of ours, so its leaf takes the journal drop-in's
+    #     checks, and with the hook on a file there that is not ours refuses.
+    if "managed_settings" in inspectable:
+        dropin = canonical_prefix(args.managed_settings)
+        bad = agent_dropin_blocker(dropin, out=out)
+        if bad is not None:
+            checks.append(Check("agent_dropin", dropin, CHECK_BLOCKED, bad))
+            return 6, checks
+        checks.append(Check("agent_dropin", dropin, CHECK_OK))
+
+    # 1d. The agent hook's `rg` (ADR-0036). The drop-in turns off Claude
+    #     Code's bundled ripgrep for every user, so their Grep and Glob run
+    #     the `rg` on PATH, and install.sh links a shim for it only where it
+    #     resolves in [install].tool_search_path. Without one those tools
+    #     would find nothing for anyone, so the install refuses instead.
+    if AGENT_HOOK_ENABLED:
+        rg, blind = agent_rg_on_tool_path(canonical_prefix(args.prefix))
+        if blind is not None:
+            checks.append(Check("agent_rg", TOOL_SEARCH_PATH, CHECK_UNKNOWN, blind))
+            if privileged:
+                return write_unknown_refusal(unknown_so_far(), out=out), checks
+        elif rg is None:
+            write_agent_rg_refusal(out=out)
+            checks.append(Check("agent_rg", TOOL_SEARCH_PATH, CHECK_BLOCKED,
+                                "rg does not resolve"))
+            return 6, checks
+        else:
+            checks.append(Check("agent_rg", rg, CHECK_OK))
 
     # Canonical from here: validate_root_write_paths() rewrites each
     # attribute it was given, and canonical_prefix() is idempotent for the
@@ -2905,6 +2977,136 @@ def write_unit(path, text):
 
 
 # --------------------------------------------------------------------------
+# the agent hook's managed-settings drop-in (ADR-0036)
+# --------------------------------------------------------------------------
+
+AGENT_DROPIN_WHAT = "the agent hook's managed-settings drop-in"
+
+
+def render_agent_dropin(prefix):
+    """The managed-settings drop-in that force-enables the plugin installed
+    at `<prefix>/agent`. ONE function for the preview and the install.
+
+    Three Claude Code settings keys, verified against Claude Code 2.1.312
+    and re-read in 2.1.316, which merges every `*.json` in
+    `/etc/claude-code/managed-settings.d/` over the managed settings file on
+    Linux:
+
+    * `extraKnownMarketplaces`: `agent/` as a marketplace of source
+      `directory`, whose `path` must hold `.claude-plugin/marketplace.json`;
+    * `enabledPlugins`: the plugin from that marketplace, on;
+    * `env`: `USE_BUILTIN_RIPGREP=0`, so the Grep and Glob tools resolve `rg`
+      through PATH, which on the node reaches the shim. The variable is
+      undocumented, read from the Claude Code binary (ADR-0036).
+
+    JSON has no comment, so the drop-in is recognised as this installer's by
+    its marketplace entry (`agent_dropin_is_ours`).
+    """
+    settings = {
+        "extraKnownMarketplaces": {
+            AGENT_MARKETPLACE: {"source": {"source": "directory",
+                                           "path": os.path.join(prefix, AGENT_DIR)}},
+        },
+        "enabledPlugins": {AGENT_PLUGIN_KEY: True},
+        "env": {"USE_BUILTIN_RIPGREP": "0"},
+    }
+    return json.dumps(settings, indent=2, sort_keys=True) + "\n"
+
+
+def agent_dropin_is_ours(path):
+    """Whether the file at `path` is a drop-in this installer wrote: a JSON
+    object naming our marketplace. False for an absent file. A read of node
+    state, like dropin_gids(), never configuration: its one consequence is
+    whether the file is replaced or removed, and preflight() has already
+    refused a link or a foreign owner here."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    with os.fdopen(fd, encoding="utf-8", errors="replace") as handle:
+        try:
+            data = json.loads(handle.read())
+        except ValueError:
+            return False
+    if not isinstance(data, dict):
+        return False
+    known = data.get("extraKnownMarketplaces")
+    return isinstance(known, dict) and AGENT_MARKETPLACE in known
+
+
+def agent_dropin_blocker(path, out=None):
+    """dropin_blocker() for the agent drop-in, and one refusal of its own:
+    with the hook on, a file there that is not ours would be overwritten,
+    and it is somebody else's managed settings. With the hook off nothing is
+    written, and such a file is left alone (agent_step)."""
+    bad = dropin_blocker(path, out=out, what=AGENT_DROPIN_WHAT)
+    if bad is None and AGENT_HOOK_ENABLED and os.path.lexists(path) \
+            and not agent_dropin_is_ours(path):
+        bad = "it is not a drop-in walk-blocker wrote, and it would be overwritten"
+        (sys.stderr if out is None else out).write(
+            "deploy.py: refusing %s %s: %s.\n  Move it, or name another path "
+            "in [agent_hook].managed_settings.\n" % (AGENT_DROPIN_WHAT, path, bad))
+    return bad
+
+
+def agent_rg_on_tool_path(prefix):
+    """(path, None) for the `rg` the shim would wrap, found as install.sh
+    finds a tool: the first non-directory of that name with an execute bit
+    in [install].tool_search_path, skipping the shim's own `<prefix>/bin`.
+    (None, None) when there is none, and (None, reason) when a candidate
+    could not be checked as this user."""
+    shim_bin = os.path.join(prefix, "bin")
+    for directory in TOOL_SEARCH_PATH.split(":"):
+        if not directory or directory == shim_bin:
+            continue
+        candidate = os.path.join(directory, "rg")
+        try:
+            info = os.stat(candidate)
+        except PermissionError as exc:
+            return None, "%s: %s" % (candidate, exc.strerror)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(info.st_mode) and info.st_mode & 0o111:
+            return candidate, None
+    return None, None
+
+
+def write_agent_rg_refusal(out=None):
+    """The hook is on, and the node has no `rg` for the shim to wrap."""
+    out = sys.stderr if out is None else out
+    out.write(
+        "deploy.py: refusing [agent_hook].enabled: rg does not resolve in "
+        "[install].tool_search_path\n  (%s).\n  The managed-settings drop-in "
+        "sets USE_BUILTIN_RIPGREP=0, so every user's Claude\n  Code Grep and "
+        "Glob tools run the rg on PATH, and the shim wraps one only where\n"
+        "  it resolves there: without it they would find nothing. Install "
+        "ripgrep, or\n  turn [agent_hook].enabled off (ADR-0036).\n"
+        % TOOL_SEARCH_PATH)
+
+
+def agent_step(args, env=None):
+    """Write the drop-in when the hook is on; remove one of ours when it is
+    off. A file there that is not ours is never removed."""
+    path = canonical_prefix(args.managed_settings)
+    if AGENT_HOOK_ENABLED:
+        if args.dry_run:
+            print("would write: %s" % path)
+            return
+        parent = os.path.dirname(path)
+        created = not os.path.isdir(parent)
+        previous_umask = os.umask(0o022)
+        try:
+            os.makedirs(parent, exist_ok=True)
+        finally:
+            os.umask(previous_umask)
+        if created:
+            os.chmod(parent, 0o755)
+        write_unit(path, render_agent_dropin(canonical_prefix(args.prefix)))
+    elif agent_dropin_is_ours(path):
+        run(["rm", "-f", path], dry_run=args.dry_run, env=env)
+
+
+# --------------------------------------------------------------------------
 # the journal grant (ADR-0026)
 # --------------------------------------------------------------------------
 
@@ -2957,10 +3159,11 @@ def render_journal_dropin(gid):
     return "\n".join(lines) + "\n"
 
 
-def dropin_blocker(path, out=None):
+def dropin_blocker(path, out=None, what="the journal drop-in"):
     """Why the drop-in at `path` is unfit to read and rewrite, written to
     `out`, or None. The hook-file leaf checks: not a link, not irregular,
-    root's if it exists."""
+    root's if it exists. `what` names it in the refusal; the agent hook's
+    managed-settings drop-in takes the same checks (ADR-0036)."""
     bad = irregular_target(path)
     if bad is None and os.path.lexists(path):
         offenders = unowned_by(path)
@@ -2968,7 +3171,7 @@ def dropin_blocker(path, out=None):
             bad = offenders[0].reason
     if bad is not None:
         (sys.stderr if out is None else out).write(
-            "deploy.py: refusing the journal drop-in %s: %s.\n" % (path, bad))
+            "deploy.py: refusing %s %s: %s.\n" % (what, path, bad))
     return bad
 
 
@@ -3835,24 +4038,55 @@ def system_execute(args, env=None):
             "  re-run this install; until then, sessions that do not source\n"
             "  the hook are unguarded by Layer 1.\n" % TIMER_UNIT)
 
+    # After the timer is armed, like the journal step below: the agent hook
+    # is Layer 1, and its upkeep must not cost the node Layer 2. With the
+    # hook off, a plugin an earlier install copied is taken back as well,
+    # after the drop-in, so no drop-in is left naming a plugin that is gone.
+    # A failure here is reported and ranked, and does not end the run: the
+    # journal step's grant and revoke still run.
+    agent_rc = 0
+    try:
+        agent_step(args, env=env)
+        if not AGENT_HOOK_ENABLED:
+            run(["rm", "-rf", os.path.join(args.prefix, AGENT_DIR)],
+                dry_run=args.dry_run, env=env)
+    except SystemExit as exc:
+        # run() has already written the failed command and its stderr.
+        agent_rc = exc.code if isinstance(exc.code, int) and exc.code else 1
+    except OSError as exc:
+        sys.stderr.write("deploy.py: the agent hook's drop-in at %s could not "
+                         "be written: %s\n"
+                         % (canonical_prefix(args.managed_settings), exc))
+        agent_rc = 1
+    if agent_rc:
+        sys.stderr.write(
+            "deploy.py: the agent hook is not installed as configured (above).\n"
+            "  The timer is armed and Layer 2 is running. Fix the cause, then\n"
+            "  re-run this install.\n")
+
     # Last, after the timer is armed: the grant is about who can READ
     # Layer 1's records, and a failure in it must not cost the node Layer 2.
     try:
         rc = journal_step(args, env=env)
     except SystemExit:
         # run() has already written the failed command and its stderr, so
-        # the journal's failure is reported; under an unproven hook it does
-        # not get the exit status as well (worst case wins, below).
-        if not hooks_unproven:
+        # the journal's failure is reported; under an unproven hook or a
+        # failed agent step it does not get the exit status as well (worst
+        # case wins, below).
+        if not hooks_unproven and not agent_rc:
             raise
-        return INSTALL_HOOKS_UNPROVEN
+        rc = 0
     # Worst case wins. When more than one step fails, the exit status is the
     # most severe and the rest are reported on stderr only: a hook-proof
-    # failure (4) outranks a journal step that did not land (10, or a
+    # failure (4) outranks the agent hook's step (its command's status, or
+    # 1), which outranks a journal step that did not land (10, or a
     # command's own status), whose explanation journal_step() has written
-    # above. Swapping these two returns would let the journal hide the hook.
+    # above. Swapping these returns would let a later step hide an earlier
+    # Layer 1 failure.
     if hooks_unproven:
         return INSTALL_HOOKS_UNPROVEN
+    if agent_rc:
+        return agent_rc
     if rc != 0:
         return rc
 
@@ -3921,7 +4155,7 @@ def system_uninstall(args, env=None):
     # this process may inspect, as preflight() scopes the install's.
     inspectable = []
     for attr in ("prefix", "unit_dir", "tmpfiles_dir", "bashrc_file",
-                 "zshenv_file", "fish_conf_file"):
+                 "zshenv_file", "fish_conf_file", "managed_settings"):
         blind = unstattable_as_me(getattr(args, attr))
         if blind is None:
             inspectable.append(attr)
@@ -3940,6 +4174,17 @@ def system_uninstall(args, env=None):
         if privileged:
             return refuse_unknown()
     elif dropin_blocker(dropin) is not None:
+        return 6
+    # The agent hook's drop-in: removed when it is ours, whatever the
+    # compiled flag says now, so its leaf takes the same checks.
+    agent_dropin = canonical_prefix(args.managed_settings)
+    agent_blind = unstattable_as_me(agent_dropin)
+    if agent_blind is not None:
+        unknown.append(Check("agent_dropin", agent_dropin, CHECK_UNKNOWN,
+                             "%s: %s" % agent_blind))
+        if privileged:
+            return refuse_unknown()
+    elif dropin_blocker(agent_dropin, what=AGENT_DROPIN_WHAT) is not None:
         return 6
 
     # Same rule as the install: a teardown pointed elsewhere would `rm -f`
@@ -4071,6 +4316,9 @@ def system_uninstall(args, env=None):
                os.path.join(args.spool_dir, UNCOVERED_NAME),
                os.path.join(args.spool_dir, LINKED_NAME),
                os.path.join(args.spool_dir, FIRST_HOOK_NAME)))
+        if agent_blind is None and agent_dropin_is_ours(agent_dropin):
+            sys.stderr.write("  Remove the agent hook's drop-in, %s.\n"
+                             % agent_dropin)
         if granted:
             sys.stderr.write(
                 "  Then remove %s and revoke the journal read it\n"
@@ -4169,6 +4417,13 @@ def system_uninstall(args, env=None):
            dry_run=args.dry_run, env=env).returncode != 0:
         failures.append("systemctl daemon-reload failed; systemd may still "
                         "have the removed units loaded")
+    # The agent hook's drop-in, whatever the compiled flag says now, and only
+    # when it is ours (ADR-0036). With it gone no Claude Code session on the
+    # node loads the plugin; the plugin's files stay with the payload.
+    if agent_blind is None and agent_dropin_is_ours(agent_dropin):
+        if run(["rm", "-f", agent_dropin], check=False,
+               dry_run=args.dry_run, env=env).returncode != 0:
+            failures.append("could not remove %s" % agent_dropin)
     # Whatever the compiled flag says now: the drop-in records which gids an
     # earlier deploy granted, and those are what get revoked (ADR-0026).
     if granted:
@@ -4504,7 +4759,7 @@ def main(argv=None):
                              "them; writes nothing and needs no privilege")
     args = parser.parse_args(argv)
 
-    # The seven locations are deliberately NOT options. argparse rejects
+    # The eight locations are deliberately NOT options. argparse rejects
     # `--prefix` with "unrecognized arguments" and exit 2, which is the
     # point: the guarantee is that this command cannot be pointed somewhere
     # else, not that it validates being pointed somewhere else.

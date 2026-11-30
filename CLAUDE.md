@@ -18,7 +18,7 @@ licence travels in the payload, so a node holds the terms beside the code.
 What stays out of this tree is a customer's operational facts, not the code
 itself -- see "IP hygiene" below, which is unchanged by the licence.
 
-Read `README.md` first, then `docs/adr/0001` through `0035` in order, then
+Read `README.md` first, then `docs/adr/0001` through `0039` in order, then
 `docs/site-config.md` for what a site measures before it can be
 deployed and `docs/node-requirements.md` for what the node must provide.
 This file is the part that is easy to get wrong.
@@ -83,10 +83,11 @@ record a further consequence without an ADR.
 
 **`deploy.py` takes no path arguments, and adding one back is a design
 change.** Every location it writes as root is a literal compiled from
-`[install]` and `[hooks.*]`; `argparse` rejects `--prefix` outright. What
-that removed is argument-shape validation, which now lives in the schema
-and one test over the compiled literals. The filesystem-state checks (trust
-chain, traversability, ownership, symlinked hook file, payload marker)
+`[install]`, `[hooks.*]` and `[agent_hook].managed_settings` (ADR-0036);
+`argparse` rejects `--prefix` outright.
+What that removed is argument-shape validation, which now lives in the
+schema and one test over the compiled literals. The filesystem-state checks
+(trust chain, traversability, ownership, symlinked hook file, payload marker)
 remain and must — a literal path is not a trusted path. See ADR-0005 and
 ADR-0013.
 
@@ -161,7 +162,8 @@ the `/proc` step's job. See ADR-0003.
 
 **A finding's `origin` is descriptive and never an input to `classify()`.**
 A process is not more or less of a runaway because of how its owner logged
-in. The label set is `[reaper].origins`; the rule is code.
+in. The label set is `[reaper].origins`, plus `[reaper].login_units` for a
+login inside a service unit (ADR-0039); the rule is code.
 
 **Hook shells are verified, not assumed, and their class comes from
 config.** `[hooks.<shell>]` names each shell's system startup file and
@@ -174,11 +176,13 @@ shell's absence is an anomaly at the site, and only a census answers that.
 The reconcile timer reports hook state and never repairs or fails. See
 ADR-0008.
 
-**Report before you kill.** The reaper's default is `--report`. Promoting
-to `--kill` happens after reading real findings against real traffic at
-the site, and it is a decision someone makes, not a default that drifts:
-`[reaper].action = "kill"`, reviewed in the site's own repository and
-compiled into the unit, so a redeploy carries it (ADR-0034). `--kill` acts
+**Report before you kill.** `[reaper].action` is a required site value
+with no engine default: neither `report` nor `kill` is safe to take by
+omission (ADR-0037). "Report before kill" is guidance about when a site
+chooses `kill`: after reading its report trail against real traffic, as
+a decision someone makes, not a default that drifts. The choice is
+reviewed in the site's own repository and compiled into the unit, so a
+redeploy carries it (ADR-0034). `--kill` acts
 on every finding outside `NEVER_KILL`, whoever owns the process; there is
 no second flag, because the reaper's only caller is the root-run unit.
 
@@ -304,7 +308,7 @@ root.
 
 1. `README.md` — what it is, what is in and out of scope
 2. `docs/plan.md` — the architecture as built, on one page
-3. `docs/adr/0001` … `0035`, in order — the decisions
+3. `docs/adr/0001` … `0039`, in order — the decisions
 4. `docs/site-config.md` — what a site measures before it can be deployed
 5. `docs/node-requirements.md` — what the destination node must provide, and
    the floor below which a fault is unsupported (ADR-0032)

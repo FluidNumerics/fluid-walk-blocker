@@ -1,6 +1,8 @@
 # ADR-0035: The install dates PATH injection with a marker in the spool
 
 **Status:** accepted, 2026-10-13
+The Consequences bullet on a directory at an installer-owned spool name was added when issue #245 was decided: when it and everything under it pass the checks the rest of the spool gets, `deploy.py` neither refuses nor repairs it, except at `.walk-blocker-spool`, which the install refuses with exit 5, and at `first-hook.state` the install writes no marker. The bullet was added, replacing nothing. Nothing moved.
+The Decision clause on when the marker records `unknown` is narrowed by ADR-0038: a hook of ours on disk is an enabled shell's, or a disabled shell's proven ours by the proof `--uninstall` asks that a disabled hook's file is ours, and the superseded wording is recorded under "Superseded wording" below.
 **Evidence:** n/a, structural — see `docs/evidence.md`
 
 ## Context
@@ -50,8 +52,10 @@ The alternatives for the marker itself:
 
 `install.sh --system` writes `<spool>/first-hook.state`, one line:
 `injected <epoch>`, where `<epoch>` is `date +%s` read before the first hook
-is written; or `unknown`, where any hook of ours was already on disk when
-the install began and no marker stood. It is a new inode renamed over the
+is written; or `unknown`, where a hook of ours was on disk when the install
+began and no marker stood: an enabled shell's, or a disabled shell's proven
+ours by the proof `--uninstall` asks that a disabled hook's file is ours
+(ADR-0038). It is a new inode renamed over the
 name, mode 0640, from the pinned spool, as ADR-0025 writes everything there.
 A marker that is a regular file is kept while a hook of ours stands. With
 no hook on disk the run it dated has ended (an uninstall that could not reach
@@ -75,6 +79,23 @@ like the rest.
 - The marker is not a proof that a session is covered. Layer 1 stays
   advisory (ADR-0001): a shell born after the marker can still bypass the
   shim.
+- **A directory at an installer-owned spool name is skipped, not
+  refused.** The blocker scan the dry run and the install share refuses a
+  link at any of those names, but a directory there, or any other entry
+  that is neither a regular file nor a link, passes it when it and
+  everything under it pass the checks the rest of the spool gets, and
+  the mode repair skips it. The one exception is
+  `.walk-blocker-spool`, which `deploy.py` writes itself and so refuses
+  as such an entry, though only when the install writes it, with exit 5,
+  and not in the dry run.
+  At `first-hook.state` the install leaves a directory as it is, writes no
+  marker and reports nothing, and a reader falls back as it does where the
+  file is absent. That quiet skip is the intended answer (issue #245):
+  an absent marker is a state the reader already handles, as the first
+  bullet above says. ADR-0031's memory differs in what it shows, not
+  in what it does: a directory at `linked-names.state` is also left in
+  place, but the relink reports `unknown` on every poll until someone
+  removes it.
 - A node upgraded in place records `unknown` until it is uninstalled and
   installed again. That is the honest answer for a run whose start was not
   recorded, and it is the cost of refusing to guess.
@@ -93,3 +114,13 @@ n/a: structural.
 ## Site config touched
 
 none
+
+## Superseded wording
+
+Narrowed by ADR-0038. The Decision above read:
+
+> `install.sh --system` writes `<spool>/first-hook.state`, one line: `injected <epoch>`, where `<epoch>` is `date +%s` read before the first hook is written; or `unknown`, where any hook of ours was already on disk when the install began and no marker stood.
+
+A hook of ours on disk is an enabled shell's, or a disabled shell's whose
+file proves it walk-blocker's by the proof `--uninstall` asks that a
+disabled hook's file is ours.

@@ -1,0 +1,28 @@
+{
+  "description": "walk-blocker: judge Bash, Grep and Glob calls; state the rules.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/walk_blocker_hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/walk_blocker_hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

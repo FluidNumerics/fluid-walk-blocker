@@ -455,7 +455,7 @@ def test_an_escaped_pipe_stays_inside_its_cell():
     one = next(line for line in text.splitlines() if line.startswith("| 1 |"))
     escaped = one.replace("drift:", "`a\\|b` drift:")
     rows = table_rows(text.replace(one, escaped))
-    assert [r[1] for r in rows if r[0] == "1"] == ["`--verify`"]
+    assert [r[1] for r in rows if r[0] == "1"] == ["`--verify`", "`--system`"]
 
 
 def test_a_doc_without_the_heading_names_the_missing_heading():

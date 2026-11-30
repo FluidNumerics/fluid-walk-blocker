@@ -100,6 +100,18 @@ enabled = true
 file = "/etc/fish/conf.d/walk-blocker.fish"
 gate = "best-effort"
 
+# The Claude Code plugin that carries Layer 1 to an agent whose Bash, Grep
+# and Glob tools never reach the shim (ADR-0036). Advisory, like the shim.
+[agent_hook]
+enabled = true
+# Exact host names or ssh aliases, as a developer types them after `ssh`.
+# The hook judges the remote half of `ssh HOST CMD` for these against the
+# [[filesystems.mounts]] table above; empty judges local walks only.
+login_hosts = ["login.example.org", "example-login"]
+# Written as root by deploy.py --system; removed by --uninstall, and by
+# --system once enabled is false. Required either way.
+managed_settings = "/etc/claude-code/managed-settings.d/walk-blocker.json"
+
 [trusted_binaries]
 logger = "/usr/bin/logger"
 awk = "/usr/bin/awk"
@@ -129,7 +141,10 @@ cgroup_root = "/sys/fs/cgroup/user.slice"
 slice_prefix = "user-"
 slice_suffix = ".slice"
 # cgroup leaf name -> descriptive origin label; first match wins. One entry
-# per ssh transport or container runtime this site runs (ADR-0003).
+# per session-scope naming scheme or container runtime this site runs
+# (ADR-0003). A transport whose login registers a logind session lands in a
+# session scope; one whose login does not stays in its daemon's own unit and
+# would read as systemd_service here -- name that unit in login_units below.
 origins = [
   { pattern = '^session-\d+\.scope$',      label = "ssh_seated" },
   { pattern = '^session-c\d+\.scope$',     label = "ssh_seatless" },
@@ -137,17 +152,27 @@ origins = [
   { pattern = '^[^/]+\.service$',          label = "systemd_service" },
   { pattern = '^init\.scope$',             label = "init" },
 ]
+# Service unit leaf -> origin label, for a unit that carries logins with no
+# logind session. A process there takes the label only when a login shell
+# (argv[0] starting with "-", or exactly `<shell> -l`) is among itself and
+# its ancestors inside the unit; the daemon itself falls through to origins
+# above. Use a label apart
+# from systemd_service, and apart from the session-scope label the same
+# transport gets when it does register a session (ADR-0039).
+login_units = { "tailscaled.service" = "ssh_tailscale_unregistered" }
 traversal_budget_s = 900
 fanout_n = 4
 io_stall_fraction = 0.01        # differenced over one poll window, never cumulative
 cpu_stall_fraction = 0.50
 kill_grace_s = 10
 max_kills = 10
-# What the unit runs the reaper with. "report" records every finding and
-# signals nothing; "kill" signals every finding outside NEVER_KILL, whoever
-# owns it. Set "kill" only after reading the trail against real traffic
-# (ADR-0009); the decision is compiled into the unit (ADR-0034).
-action = "report"
+# What the unit runs the reaper with. Required, with no default: a site
+# decides (ADR-0037). "report" records every finding and signals nothing;
+# "kill" signals every finding outside NEVER_KILL, whoever owns it, within
+# max_kills and kill_grace_s. A site reads its report trail against real
+# traffic before choosing "kill" (ADR-0009), and the choice is reviewed in
+# the site's own repository and compiled into the unit (ADR-0034).
+action = "kill"
 # The wait before a second, differenced PSI reading when no usable earlier
 # poll exists. Not a kill timing: the post-SIGKILL re-check is one second.
 settle_s = 10.0
