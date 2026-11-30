@@ -43,6 +43,12 @@ call is judged locally, against the compiled mount table path, so on a
 machine without one (macOS has no /proc/mounts) local walks go unjudged and
 the ssh judgement is unaffected.
 
+Known gaps, shapes this reader does not model, so a walk through one goes
+unjudged: the wrappers `sudo`, `xargs`, `watch`, `coproc` and `builtin cd`;
+a here-document or here-string fed to a shell as its script; and a backtick
+substitution nested inside another. A `case` inside a substitution makes
+the whole call unreadable, so it gets no decision.
+
 The hook reads one environment variable, `WALK_BLOCKER_UNSCOPED`. It does not
 honour the shim's test seams: they are audited where the shim reads them, and
 a hook decision is not a journal record (ADR-0036).
