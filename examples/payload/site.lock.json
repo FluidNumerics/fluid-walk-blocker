@@ -6,7 +6,7 @@
     "agent/.claude-plugin/plugin.json": "fea29e4293889670525d56ca6041772c73e4e4ebd77776d6575905e1eddf2c3b",
     "agent/hooks/hooks.json": "cc4a338db81fa347f8345d85953038432a8d2674efbd32202385fd73f874c000",
     "agent/hooks/search_rules.py": "585e333617819692044f38726d0038f5fe833cec84a10d75816e8e3a05b8834a",
-    "agent/hooks/walk_blocker_hook.py": "4c40c57bde9c17879ad0e77108066246e11e25443389164b6de7f48a523c7a18",
+    "agent/hooks/walk_blocker_hook.py": "4f5bd49ce5cd5a3304a2f7fe99a61db770b9f320f088a0ba75bfcbd2b553afb6",
     "agent/rules.md": "2f7cb932f12efd81f4e323c6afd3892a081260427490c9a668d5c72ca3b7b460",
     "agent/skills/walk-blocker/SKILL.md": "5b58c1e37ace674c21de0c0702f5c53b8a25566b733f363dbe42740a84d23103",
     "deploy.py": "df9ded97bdf83e77217757c108b64ff56430dcd656fa330b24e075049ffc74c2",

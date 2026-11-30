@@ -396,8 +396,18 @@ def _lex(text, i, depth, closing):
             quoted = True
             i = end + 1
             continue
+        if c == "$" and text.startswith("$'", i):
+            # ANSI-C quoting. Without a backslash it stands for exactly what
+            # it holds, like a single-quoted string -- so `<<$'EOF'` is a
+            # quoted delimiter named EOF; with one, it is not knowable here.
+            end = _dollar(text, i, subs, depth)[0]
+            body = text[i + 2:end - 1]
+            word = (word or "") + ("$" if "\\" in body else body)
+            resolved = resolved and "\\" not in body
+            quoted = True
+            i = end
+            continue
         if c == "$":
-            quoted = quoted or text.startswith("$'", i)
             i, literal = _dollar(text, i, subs, depth)
             word = (word or "") + (literal or "$")
             resolved = resolved and literal is not None
