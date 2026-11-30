@@ -307,6 +307,12 @@ def _double(text, i, subs, depth, closer='"'):
                 out.append(text[i + 1])
             i += 2
             continue
+        if c == "$" and text.startswith("$'", i):
+            # Not ANSI-C quoting here: bash reads `$'` literally inside
+            # double quotes and in a here-document body.
+            out.append("$")
+            i += 1
+            continue
         if c == "$":
             i, literal = _dollar(text, i, subs, depth)
             out.append(literal or "$")

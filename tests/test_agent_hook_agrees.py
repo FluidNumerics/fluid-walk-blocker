@@ -205,6 +205,13 @@ HOOK_ROWS = [
      "cat <<'EOF'\n$(find /scratch -name x)\nEOF\n", "/var/tmp", NONE),
     ("escaped-heredoc-substitution-is-data",
      "cat <<\\EOF\n$(find /scratch -name x)\nEOF\n", "/var/tmp", NONE),
+    # `$'` is ANSI-C quoting only in a word: literal in a body or in "..."
+    ("dollar-quote-in-heredoc-body-is-literal",
+     "cat <<EOF\nprice $'5\nEOF\nfind /scratch -name x", "/var/tmp", DENY),
+    ("dollar-quote-in-double-quotes-is-literal",
+     "echo \"price $'5\"; find /scratch -name x", "/var/tmp", DENY),
+    ("dollar-quote-in-a-word-is-ansi-c",
+     "echo $'a\\nb'; find /scratch -name x", "/var/tmp", DENY),
     # ssh to a login host: judged against the COMPILED table
     ("ssh-listed-host", "ssh login.fixture 'find /home -name x'", "/var/tmp", DENY),
     ("ssh-user-at-host", "ssh someone@login.fixture find /home -name x",
