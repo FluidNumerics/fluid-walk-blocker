@@ -1,12 +1,12 @@
 {
   "files": {
     "LICENSE": "df98fa7bfc85d7734e55c45abfa5aba61420121a9cfa9cbfa46546dbf3fcef4a",
-    "README.md": "480290e0835291d681f39450f634d083aabd0facc3ec190990fecc1d6e37a2d6",
+    "README.md": "23eb485bd48e500fe312fa79a91731625f4f3436b4f8590ce63e4565cabceb72",
     "agent/.claude-plugin/marketplace.json": "1d4e8c934636f1a37d9a863bc0207a035a837af06464996f80f382694265aa69",
     "agent/.claude-plugin/plugin.json": "fea29e4293889670525d56ca6041772c73e4e4ebd77776d6575905e1eddf2c3b",
     "agent/hooks/hooks.json": "cc4a338db81fa347f8345d85953038432a8d2674efbd32202385fd73f874c000",
     "agent/hooks/search_rules.py": "585e333617819692044f38726d0038f5fe833cec84a10d75816e8e3a05b8834a",
-    "agent/hooks/walk_blocker_hook.py": "2af62520a82034b6854fffb686890e665f2c565d01e5d34f0e113d2997655f94",
+    "agent/hooks/walk_blocker_hook.py": "08b4b90b60113a58cb959a02354aa390bdb3a8f09ded72653317cb6bce6b3771",
     "agent/rules.md": "2f7cb932f12efd81f4e323c6afd3892a081260427490c9a668d5c72ca3b7b460",
     "agent/skills/walk-blocker/SKILL.md": "5b58c1e37ace674c21de0c0702f5c53b8a25566b733f363dbe42740a84d23103",
     "deploy.py": "df9ded97bdf83e77217757c108b64ff56430dcd656fa330b24e075049ffc74c2",
@@ -54,7 +54,7 @@
     "docs/evidence.md": "bdd4c84d79181c899c09df1565c26e3642378744a320f226172f33b551a74c60",
     "docs/node-requirements.md": "618a735a5c026baae8b4c84ebd1079fb1a0ec0c96b43808aa76fca75f34a3757",
     "docs/operating.md": "82de8b8f1365deacfa588c700e53267195081ba9c37e4895ff85bbb9e3388216",
-    "docs/plan.md": "e5911a0b847701b7e64ce3770b04fc5ae9fc25499f148aec6fbe4f4552f6bd43",
+    "docs/plan.md": "4986339cdfd75c132636c52c256d50e68002038698c5eee5d5f3745fc7dc4aba",
     "docs/site-config.md": "6a40439f82cf16ac4d67c559bfbfbfd80d23f9b28bd021dc7dc86068ef20eba7",
     "docs/what-to-run-instead.md": "04460b95219990de79b6eb322d4a06501c06784fd92bb73316199cb045936c1e",
     "reaper.py": "3f1446916f8ec8fea568d034ec90c9cac7b6388ee6a9ca14f78bab447d59318b",

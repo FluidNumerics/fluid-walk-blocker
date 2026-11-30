@@ -31,8 +31,9 @@ Three consumers read it, and they must agree:
   hook carries its own verbatim copy of the table and every site value as a
   stamped literal. It reads the call as text, which the shim never has to,
   so the shared matrix runs through it as well, alongside rows of its own.
-  It denies with the shim's refusal, asks under `WALK_BLOCKER_UNSCOPED`, and
-  never allows or rewrites a command. `deploy.py` installs it and a
+  It denies with the shim's refusal and remedy, closed by a paragraph that
+  leaves the override to the user; it asks under `WALK_BLOCKER_UNSCOPED`,
+  and never allows or rewrites a command. `deploy.py` installs it and a
   managed-settings drop-in that force-enables it on the node.
 
 A disagreement between any two consumers outranks whatever parsing question

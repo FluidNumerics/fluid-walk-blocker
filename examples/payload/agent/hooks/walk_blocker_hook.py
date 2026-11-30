@@ -17,8 +17,9 @@ bypasses it entirely. Those gaps are Layer 2's, as every Layer 1 gap is.
 
 What it decides, and the three answers it may give:
 
-* **deny**, with the shim's refusal text naming the alternative, when the
-  rule table refuses one of the simple commands in the call;
+* **deny**, with the shim's refusal and the alternative it names, closed
+  by a paragraph of the hook's own that leaves the override to the user,
+  when the rule table refuses one of the simple commands in the call;
 * **ask**, for the same call, when `WALK_BLOCKER_UNSCOPED` is set in the
   hook's own environment or by the command, so that the user decides and not
   the agent;
@@ -888,7 +889,8 @@ def judge(payload, environ=None):
 # --------------------------------------------------------------------------
 
 def refusal_text(finding):
-    """The shim's refusal, in the shim's words, for a call the agent made.
+    """The shim's refusal and remedy, in the shim's words, for a call the
+    agent made, closed by a paragraph of the hook's own.
 
     Built from the same rule-table profile and the same compiled values the
     shim's text is generated from, so the remedy it names is the one the
