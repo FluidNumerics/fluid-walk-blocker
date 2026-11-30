@@ -31,11 +31,11 @@ A Bash command is split into simple commands across `&&`, `||`, `;`, `|`,
 `&`, newlines and subshells. A substituted command -- `$(...)`, backticks,
 `<(...)` or `>(...)`, also inside `${...}`, `$((...))` or the body of a
 here-document with an unquoted delimiter -- is judged as a command of its
-own, from the directory its simple command runs in. Comments, and the body
-of a here-document with a quoted delimiter, are data. The wrappers `env`,
-`nice`, `ionice`, `timeout`, `nohup`, `command`, `exec`, `stdbuf` and `time`
-are removed; `cd DIR` moves the directory later commands are judged from;
-and `sh -c TEXT` is read as TEXT. `ssh [OPTS] HOST [OPTS] CMD...` to a
+own, from the directory the reader has tracked at that point. Comments, and
+the body of a here-document with a quoted delimiter, are data. The wrappers
+`env`, `nice`, `ionice`, `timeout`, `nohup`, `command`, `exec`, `stdbuf` and
+`time` are removed; `cd DIR` moves the directory later commands are judged
+from; and `sh -c TEXT` is read as TEXT. `ssh [OPTS] HOST [OPTS] CMD...` to a
 host named in the compiled `LOGIN_HOSTS` has its remote half judged against
 the COMPILED `[[filesystems.mounts]]` table, not the local mount table, from
 a directory it does not know: a relative root there goes unjudged. Every other
@@ -43,11 +43,12 @@ call is judged locally, against the compiled mount table path, so on a
 machine without one (macOS has no /proc/mounts) local walks go unjudged and
 the ssh judgement is unaffected.
 
-Known gaps, shapes this reader does not model, so a walk through one goes
-unjudged: the wrappers `sudo`, `xargs`, `watch`, `coproc` and `builtin cd`;
-a here-document or here-string fed to a shell as its script; and a backtick
-substitution nested inside another. A `case` inside a substitution makes
-the whole call unreadable, so it gets no decision.
+Shapes this reader does not model go unjudged. Among them: wrappers such as
+`sudo`, `xargs`, `watch`, `coproc`, `setsid`, `taskset`, `flock` and `srun`,
+and `builtin cd`; a `cd` in a pipeline member or before `&`, which bash runs
+in a subshell; a here-document or here-string fed to a shell as its script;
+and a backtick substitution nested inside another. A `case` inside a
+substitution makes the whole call unreadable, so it gets no decision.
 
 The hook reads one environment variable, `WALK_BLOCKER_UNSCOPED`. It does not
 honour the shim's test seams: they are audited where the shim reads them, and
@@ -755,9 +756,9 @@ _UNKNOWN_CWD = "/\x00walk-blocker-unknown-cwd"
 def judge_text(text, ctx, remote_mounts, nesting=0):
     """The first Finding among the simple commands of `text`, or None.
 
-    The commands substituted in a simple command run before it, where it
-    runs, so each is judged first, from the directory and with the escape
-    hatch in force at that point; a `cd` inside one does not leak out.
+    The commands substituted in a simple command run before it, so each is
+    judged first, from the directory and with the escape hatch the reader
+    has tracked at that point; a `cd` inside one does not leak out.
     """
     if nesting > MAX_NESTING:
         raise Unreadable("nested too deep")
