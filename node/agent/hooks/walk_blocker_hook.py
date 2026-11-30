@@ -34,10 +34,10 @@ own, from the directory its simple command runs in. Comments, and the body
 of a here-document with a quoted delimiter, are data. The wrappers `env`,
 `nice`, `ionice`, `timeout`, `nohup`, `command`, `exec`, `stdbuf` and `time`
 are removed; `cd DIR` moves the directory later commands are judged from;
-and `sh -c TEXT` is read as TEXT. `ssh [OPTS] HOST CMD...` to a host named
-in the compiled `LOGIN_HOSTS` has its remote half judged against the
-COMPILED `[[filesystems.mounts]]` table, not the local mount table, from a
-directory it does not know: a relative root there goes unjudged. Every other
+and `sh -c TEXT` is read as TEXT. `ssh [OPTS] HOST [OPTS] CMD...` to a
+host named in the compiled `LOGIN_HOSTS` has its remote half judged against
+the COMPILED `[[filesystems.mounts]]` table, not the local mount table, from
+a directory it does not know: a relative root there goes unjudged. Every other
 call is judged locally, against the compiled mount table path, so on a
 machine without one (macOS has no /proc/mounts) local walks go unjudged and
 the ssh judgement is unaffected.
@@ -655,22 +655,32 @@ def _shell_text(argv):
 
 
 def ssh_remote(argv):
-    """(host, remote words) for `ssh [OPTS] HOST CMD...`, or None.
+    """(host, remote words) for `ssh [OPTS] HOST [OPTS] CMD...`, or None.
 
-    ssh joins its trailing words with spaces and the remote shell parses the
-    result again, so the words are returned as they reach ssh, to be joined
-    and read a second time.
+    OpenSSH reads options after the host too, up to the first word that is
+    not one, and `--` ends them. ssh joins its trailing words with spaces
+    and the remote shell parses the result again, so the words are returned
+    as they reach ssh, to be joined and read a second time.
     """
-    i = 1
+    i, host = 1, None
     while i < len(argv):
         token = argv[i].text
         if not argv[i].resolved:
             return None
         if token == "--":
             i += 1
+            if host is None:
+                if i >= len(argv) or not argv[i].resolved:
+                    return None
+                host = argv[i].text.rsplit("@", 1)[-1]
+                i += 1
             break
         if not token.startswith("-") or token == "-":
-            break
+            if host is not None:
+                break
+            host = token.rsplit("@", 1)[-1]
+            i += 1
+            continue
         letters = token[1:]
         j = 0
         while j < len(letters):
@@ -682,10 +692,9 @@ def ssh_remote(argv):
                 return None
             j += 1
         i += 1
-    if i >= len(argv) or not argv[i].resolved:
+    if host is None:
         return None
-    host = argv[i].text.rsplit("@", 1)[-1]
-    return host, argv[i + 1:]
+    return host, argv[i:]
 
 
 def _judge_tool(argv, ctx, piped):
