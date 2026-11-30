@@ -84,6 +84,7 @@ not care how the process arrived.
 | Layer | What it is | Catches | Bypassable by |
 |---|---|---|---|
 | 1, the shim | a POSIX `sh` dispatcher on every user's `PATH`, generated from the rule table and `site.toml` | the naive invocation, before it starts, in under a second, with a message naming the alternative | an absolute path, a private `PATH`, a container, a batch script, a second-level shell, a shell function — by design (ADR-0001) |
+| 1, the agent hook | a Claude Code plugin, emitted beside the shim when `[agent_hook].enabled` is on and force-enabled on the node by a managed-settings drop-in; the same rule table, applied to the Bash, Grep and Glob calls a Claude Code session makes, and to the remote half of `ssh` to a listed login host | the walks an agent sends, which its own tools run past the shim, before they start, denied with the shim's refusal and remedy, closed by a paragraph that leaves the override to the user | anything its text reader does not model, any other client, a session without the plugin; it denies or asks and never allows (ADR-0036) |
 | 2, the reaper | a root-run systemd timer, stdlib Python, reading PSI at each user slice and classifying the whole process table | whatever reached the node regardless of how, once it is past budget on an expensive mount | nothing that changes how a process arrives; it runs the action the site chose, and kills only when a human has decided it should |
 
 Layer 1 is advisory and the code says so. Layer 2 is the backstop, and it
@@ -157,6 +158,7 @@ after which nothing is measurable.
 | `node/shim/measure.sh`, `measure-flags.sh` | the shim's performance gate; the flag-clustering probe for the rule table |
 | `node/survey.py` | the mount survey, tier three of the mount policy |
 | `node/docs/what-to-run-instead.md.in` | the users' page, rendered per site into the payload's `docs/` |
+| `node/agent/` | the agent hook for Claude Code (ADR-0036): the hook, and the rules and skill templates the payload's `agent/` plugin is rendered from |
 | `node/walk-job` | the sanctioned alternative |
 | `node/deploy.py` | the argumentless deployer |
 | `examples/site.example.toml` | a fictional site with every key written out |

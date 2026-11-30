@@ -10,7 +10,8 @@
     "site",
     "install",
     "slurm",
-    "timer"
+    "timer",
+    "agent_hook"
   ],
   "$defs": {
     "sink_path": {
@@ -700,6 +701,36 @@
           "maximum": 604800,
           "default": 21600,
           "description": "Seconds between re-assertions of Layer 1's standing conditions (ADR-0030). Choose at most half the shortest journal retention window measured on the target node; repetition is the safe direction. The effective cadence is this value rounded up to the next poll."
+        }
+      }
+    },
+    "agent_hook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "managed_settings"
+      ],
+      "description": "The agent hook (ADR-0036): a Claude Code plugin that carries Layer 1's rule table to a caller that never reaches the PATH shim. Advisory, like the shim. The table is required: `enabled` and `managed_settings` have no default, so a site that does not run Claude Code says so and still names the drop-in an earlier install may have written.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the build emits `agent/` and `deploy.py --system` installs it with the managed-settings drop-in. No default: whether the site's users run Claude Code is a fact about the site. With it false the payload is today's, and the install removes a drop-in of ours if one is there."
+        },
+        "login_hosts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$",
+            "description": "One host name or ssh alias, exactly as a developer types it after `ssh` (any `user@` is removed before the comparison). No patterns."
+          },
+          "default": [],
+          "description": "The hosts whose remote half of `ssh HOST CMD` the hook judges, against the compiled `[[filesystems.mounts]]` table rather than the local mount table. Exact names only, compared word for word. Empty: the hook judges only local walks, and the remote half of every ssh goes unjudged."
+        },
+        "managed_settings": {
+          "$ref": "#/$defs/sink_path",
+          "description": "The Claude Code managed-settings drop-in `deploy.py --system` writes as root, which force-enables the plugin from `[install].prefix` and sets `USE_BUILTIN_RIPGREP=0`. A root-write sink (ADR-0005). Required even when `enabled` is false, so `--system` and `--uninstall` can remove one an earlier install wrote. Claude Code reads `*.json` files in `/etc/claude-code/managed-settings.d/` on Linux."
         }
       }
     }

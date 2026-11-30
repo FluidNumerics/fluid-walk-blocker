@@ -17,6 +17,7 @@ read is the example site's (ADR-0014).
 
 import argparse
 import contextlib
+import errno
 import functools
 import grp
 import hashlib
@@ -211,6 +212,16 @@ def _point_at_tmp(module, tmp_path, monkeypatch):
     monkeypatch.setattr(deploy, "DEFAULT_ZSHENV_FILE", str(tmp_path / "zshenv"))
     monkeypatch.setattr(deploy, "DEFAULT_FISH_CONF_FILE",
                         str(tmp_path / "fish-conf.fish"))
+    monkeypatch.setattr(deploy, "DEFAULT_MANAGED_SETTINGS",
+                        str(tmp_path / "managed-settings.d" / "walk-blocker.json"))
+    # With the agent hook on, the install refuses unless `rg` resolves in
+    # the compiled tool search path (ADR-0036). The suite gives it one here,
+    # so no test depends on whether the machine running it has ripgrep.
+    toolbin = tmp_path / "toolbin"
+    toolbin.mkdir(exist_ok=True)
+    (toolbin / "rg").write_text("#!/bin/sh\nexit 0\n")
+    (toolbin / "rg").chmod(0o755)
+    monkeypatch.setattr(deploy, "TOOL_SEARCH_PATH", str(toolbin))
     # stage_payload() stages under STAGING_PARENT, which is not writable by
     # a test in production. Same seam as the six above.
     staging_parent = tmp_path / "run"
@@ -272,7 +283,8 @@ def _move_constants(monkeypatch, root, spool=None):
     for attr, value in (("PREFIX", "prefix"), ("UNIT_DIR", "unit-dir"),
                         ("TMPFILES_DIR", "tmpfiles-dir"),
                         ("BASHRC_FILE", "bashrc"), ("ZSHENV_FILE", "zshenv"),
-                        ("FISH_CONF_FILE", "fish.conf")):
+                        ("FISH_CONF_FILE", "fish.conf"),
+                        ("MANAGED_SETTINGS", "managed-settings.d/walk-blocker.json")):
         monkeypatch.setattr(deploy, "DEFAULT_" + attr, os.path.join(root, value))
     monkeypatch.setattr(deploy, "DEFAULT_SPOOL_DIR",
                         spool or os.path.join(root, "var-log"))
@@ -4134,7 +4146,7 @@ def test_irregular_target_ignores_a_directory_kind(tmp_path, monkeypatch):
 
 
 def test_validate_covers_every_compiled_location():
-    """PATH_KINDS and default_paths() name the same seven locations, so a
+    """PATH_KINDS and default_paths() name the same eight locations, so a
     location added to one and not the other -- the install <-> uninstall
     divergence shape -- fails here."""
     assert sorted(attr for attr, _kind in deploy.PATH_KINDS) == \
@@ -4142,7 +4154,8 @@ def test_validate_covers_every_compiled_location():
     assert dict(deploy.PATH_KINDS) == {
         "prefix": "dir", "spool_dir": "dir", "unit_dir": "dir",
         "tmpfiles_dir": "dir",
-        "bashrc_file": "file", "zshenv_file": "file", "fish_conf_file": "file"}
+        "bashrc_file": "file", "zshenv_file": "file", "fish_conf_file": "file",
+        "managed_settings": "dropin"}
 
 
 # --------------------------------------------------------------------------
@@ -4184,8 +4197,8 @@ def test_the_installer_paths_are_shaped_for_every_sink_they_reach(monkeypatch):
     drifting. The autouse fixture is undone first."""
     monkeypatch.undo()
     paths = deploy.default_paths()
-    assert sorted(paths) == ["bashrc_file", "fish_conf_file", "prefix",
-                             "spool_dir", "tmpfiles_dir", "unit_dir",
+    assert sorted(paths) == ["bashrc_file", "fish_conf_file", "managed_settings",
+                             "prefix", "spool_dir", "tmpfiles_dir", "unit_dir",
                              "zshenv_file"]
 
     for attr, value in sorted(paths.items()):
@@ -4207,7 +4220,7 @@ def test_the_installer_paths_are_shaped_for_every_sink_they_reach(monkeypatch):
         assert os.path.isabs(value) and not (set(value) & set(UNIT_UNSAFE)), name
 
 
-def test_not_a_default_refuses_each_of_the_six_paths(tmp_path):
+def test_not_a_default_refuses_each_of_the_eight_paths(tmp_path):
     for attr in deploy.default_paths():
         args = _args(tmp_path, **{attr: str(tmp_path / "elsewhere")})
         why = deploy.not_a_default(args)
@@ -7121,3 +7134,390 @@ def test_a_journal_acl_this_cannot_parse_is_a_gap_not_a_traceback(
                             deploy._ACL_READ)
     assert why == "the posix_acl_access ACL could not be parsed", why
 
+
+
+# --------------------------------------------------------------------------
+# the agent hook's managed-settings drop-in (ADR-0036)
+# --------------------------------------------------------------------------
+
+def _agent_dropin(args):
+    return args.managed_settings
+
+
+def _agent_hook(monkeypatch, on=True):
+    monkeypatch.setattr(deploy, "AGENT_HOOK_ENABLED", on)
+
+
+def test_the_agent_dropin_enables_the_installed_plugin_and_the_path_rg():
+    """The three settings keys, and the plugin key the build's manifests
+    name: the marketplace is agent/ under the prefix, as a `directory`."""
+    from walk_blocker.render import agent as render_agent
+    data = json.loads(deploy.render_agent_dropin("/opt/x/wb"))
+    assert data == {
+        "extraKnownMarketplaces": {"walk-blocker": {"source": {
+            "source": "directory", "path": "/opt/x/wb/agent"}}},
+        "enabledPlugins": {"walk-blocker@walk-blocker": True},
+        "env": {"USE_BUILTIN_RIPGREP": "0"},
+    }
+    assert deploy.AGENT_PLUGIN_KEY == render_agent.plugin_key()
+    assert deploy.AGENT_MARKETPLACE == render_agent.MARKETPLACE_NAME
+    assert deploy.AGENT_DIR == render_agent.AGENT_DIR
+
+
+def test_an_install_with_the_hook_on_writes_the_dropin_after_the_timer(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch)
+    order = []
+    real_write = deploy.write_unit
+    monkeypatch.setattr(deploy, "write_unit", lambda p, t: (
+        order.append((p, len(calls))), real_write(p, t)))
+    args = _args(tmp_path)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert deploy.system_execute(args) == 0
+    dropin = _agent_dropin(args)
+    assert open(dropin).read() == deploy.render_agent_dropin(args.prefix)
+    assert stat.S_IMODE(os.stat(dropin).st_mode) == 0o644
+    assert stat.S_IMODE(os.stat(os.path.dirname(dropin)).st_mode) == 0o755
+    enable_at = next(i for i, c in enumerate(calls)
+                     if c[:3] == ["systemctl", "enable", "--now"])
+    written_at = dict(order)[dropin]
+    assert written_at > enable_at, "Layer 2 is armed before Layer 1's upkeep"
+    # Copied with the rest of the payload, and not taken back afterwards.
+    assert ["cp", "-a", "--no-preserve=ownership"] == next(
+        c[:3] for c in calls if c[0] == "cp" and c[-1].endswith("/agent"))
+    assert not any(c[:2] == ["rm", "-rf"] and c[2].endswith("/agent")
+                   for c in calls[enable_at:])
+
+
+def _hook_off_deploy(tmp_path, monkeypatch):
+    """A deployer STAMPED with [agent_hook].enabled false, as a real build
+    with the hook off is: its entry lists carry no agent/, so its copy loop
+    neither copies nor removes one. Monkeypatching the flag on the suite's
+    own module leaves agent/ in those lists, and then the copy loop's own
+    `rm -rf` stands in for the removal under test. The autouse fixture's
+    moves and the path-trust stubs are applied to it."""
+    off = load_stamped_deploy(site_values(**{"agent_hook.enabled": False}),
+                              str(tmp_path / "off"))
+    assert off.AGENT_HOOK_ENABLED is False
+    _point_at_tmp(off, tmp_path, monkeypatch)
+    monkeypatch.setattr(off, "_is_root", lambda: True)
+    monkeypatch.setattr(off, "unowned_by", lambda root, uid=0: [])
+    monkeypatch.setattr(off, "untrusted_prefix_chain",
+                        lambda prefix, trusted_uids=(0,), trusted_gids=(): [])
+    monkeypatch.setattr(off, "untraversable_for_users", lambda prefix: [])
+    monkeypatch.setattr(off, "payload_blockers", lambda root, privileged: ([], []))
+    return off
+
+
+def test_turning_the_hook_off_removes_our_dropin_and_the_plugin(
+        tmp_path, monkeypatch):
+    off = _hook_off_deploy(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(off, "run", recording_run(calls))
+    args = argparse.Namespace(dry_run=False, **off.default_paths())
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write(off.render_agent_dropin(args.prefix))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert off.system_execute(args) == 0
+    assert ["rm", "-f", _agent_dropin(args)] in calls
+    agent = os.path.join(args.prefix, "agent")
+    assert not any(c[0] == "cp" and c[-1] == agent for c in calls)
+    removals = [i for i, c in enumerate(calls) if c == ["rm", "-rf", agent]]
+    enable_at = next(i for i, c in enumerate(calls)
+                     if c[:3] == ["systemctl", "enable", "--now"])
+    assert len(removals) == 1 and removals[0] > enable_at, calls
+
+
+def _failing_agent_step(failure):
+    def agent_step(args, env=None):
+        raise failure
+    return agent_step
+
+
+@pytest.mark.parametrize("failure,status", [
+    (SystemExit(3), 3), (OSError(errno.EROFS, "Read-only file system"), 1)])
+@pytest.mark.parametrize("installer_rc", [0, 4])
+def test_a_failed_agent_step_still_runs_the_journal_step(
+        tmp_path, monkeypatch, failure, status, installer_rc):
+    """The agent step runs after the timer is armed, and a failure in it
+    is ranked, not raised: the journal step's grant and revoke still run,
+    and a required hook's failed proof (4) still outranks it."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    monkeypatch.setattr(deploy, "run", recording_run([], installer_rc=installer_rc))
+    monkeypatch.setattr(deploy, "agent_step", _failing_agent_step(failure))
+    journal = []
+    monkeypatch.setattr(deploy, "journal_step",
+                        lambda args, env=None: journal.append(args) or 0)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(_args(tmp_path)) == (
+            4 if installer_rc == 4 else status)
+    assert len(journal) == 1, "the journal step was skipped"
+    assert "the agent hook is not installed as configured" in err.getvalue()
+
+
+def test_a_failed_agent_step_outranks_a_failed_journal_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    monkeypatch.setattr(deploy, "run", recording_run([]))
+    monkeypatch.setattr(deploy, "agent_step", _failing_agent_step(SystemExit(3)))
+
+    def journal_step(args, env=None):
+        raise SystemExit(9)
+    monkeypatch.setattr(deploy, "journal_step", journal_step)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(io.StringIO()):
+        assert deploy.system_execute(_args(tmp_path)) == 3
+
+
+def test_with_the_hook_off_the_dropin_goes_before_the_plugin(tmp_path, monkeypatch):
+    """A drop-in is never left naming a plugin directory that is gone."""
+    off = _hook_off_deploy(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(off, "run", recording_run(calls))
+    args = argparse.Namespace(dry_run=False, **off.default_paths())
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write(off.render_agent_dropin(args.prefix))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert off.system_execute(args) == 0
+    assert calls.index(["rm", "-f", _agent_dropin(args)]) \
+        < calls.index(["rm", "-rf", os.path.join(args.prefix, "agent")])
+
+
+def test_with_the_hook_off_a_file_that_is_not_ours_is_left(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    args = _args(tmp_path)
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write('{"permissions": {}}\n')
+    _agent_hook(monkeypatch, on=False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert deploy.system_execute(args) == 0
+    assert not any(_agent_dropin(args) in c for c in calls)
+    assert open(_agent_dropin(args)).read() == '{"permissions": {}}\n'
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_with_the_hook_on_a_file_that_is_not_ours_is_refused(
+        tmp_path, monkeypatch, dry_run):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch)
+    args = _args(tmp_path, dry_run=dry_run)
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write('{"permissions": {}}\n')
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 6
+    assert "not a drop-in walk-blocker wrote" in err.getvalue()
+    assert not any(c[:2] == ["systemctl", "disable"] for c in calls)
+
+
+def _no_rg(tmp_path, monkeypatch, shape=None):
+    """A tool search path whose one directory holds no usable `rg`: none at
+    all, a directory of that name, or a file without an execute bit."""
+    toolbin = tmp_path / "toolbin-without-rg"
+    toolbin.mkdir()
+    if shape == "directory":
+        (toolbin / "rg").mkdir()
+    elif shape == "not-executable":
+        (toolbin / "rg").write_text("#!/bin/sh\n")
+        (toolbin / "rg").chmod(0o644)
+    monkeypatch.setattr(deploy, "TOOL_SEARCH_PATH", str(toolbin))
+
+
+@pytest.mark.parametrize("shape", [None, "directory", "not-executable"])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_with_the_hook_on_an_install_without_rg_is_refused(
+        tmp_path, monkeypatch, dry_run, shape):
+    """The drop-in sends every user's Grep and Glob to the `rg` on PATH, and
+    install.sh links one only where it resolves in the tool search path:
+    without it those tools would find nothing, so the install refuses."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch)
+    _no_rg(tmp_path, monkeypatch, shape)
+    args = _args(tmp_path, dry_run=dry_run)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 6
+    assert ("refusing [agent_hook].enabled: rg does not resolve in "
+            "[install].tool_search_path") in err.getvalue()
+    assert not any(c[:2] == ["systemctl", "disable"] for c in calls)
+    assert not os.path.exists(_agent_dropin(args))
+
+
+def test_the_shims_own_bin_is_not_an_rg(tmp_path, monkeypatch):
+    """A link install.sh left in `<prefix>/bin` is the shim, not a tool, and
+    install.sh skips that directory when it looks; so does the check."""
+    args = _args(tmp_path)
+    shim_bin = os.path.join(args.prefix, "bin")
+    os.makedirs(shim_bin)
+    with open(os.path.join(shim_bin, "rg"), "w") as fh:
+        fh.write("#!/bin/sh\n")
+    os.chmod(os.path.join(shim_bin, "rg"), 0o755)
+    monkeypatch.setattr(deploy, "TOOL_SEARCH_PATH", shim_bin)
+    assert deploy.agent_rg_on_tool_path(args.prefix) == (None, None)
+
+
+def test_with_the_hook_off_rg_is_not_required(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    monkeypatch.setattr(deploy, "run", recording_run([]))
+    _agent_hook(monkeypatch, on=False)
+    _no_rg(tmp_path, monkeypatch)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert deploy.system_execute(_args(tmp_path)) == 0
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_symlinked_agent_dropin_is_refused_before_anything_runs(
+        tmp_path, monkeypatch, dry_run, on):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch, on=on)
+    args = _args(tmp_path, dry_run=dry_run)
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    target = tmp_path / "elsewhere.json"
+    target.write_text("{}\n")
+    os.symlink(str(target), _agent_dropin(args))
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 6
+    assert "managed-settings drop-in" in err.getvalue()
+    assert "is a symlink" in err.getvalue()
+    assert not any(c[:2] == ["systemctl", "disable"] for c in calls)
+    assert target.read_text() == "{}\n"
+
+
+def test_an_agent_dropin_someone_else_owns_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    args = _args(tmp_path)
+    dropin = _agent_dropin(args)
+    os.makedirs(os.path.dirname(dropin))
+    with open(dropin, "w") as fh:
+        fh.write(deploy.render_agent_dropin(args.prefix))
+    monkeypatch.setattr(
+        deploy, "unowned_by",
+        lambda root, uid=0: [deploy._unowned(root, deploy.UNOWNED_FOREIGN_UID,
+                                             "owned by uid 1000, not root")]
+        if root == dropin else [])
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 6
+    assert "owned by uid 1000" in err.getvalue()
+    assert calls == []
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_dry_run_predicts_the_agent_dropin(tmp_path, monkeypatch, on):
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch, on=on)
+    args = _args(tmp_path, dry_run=True)
+    if not on:
+        os.makedirs(os.path.dirname(_agent_dropin(args)))
+        with open(_agent_dropin(args), "w") as fh:
+            fh.write(deploy.render_agent_dropin(args.prefix))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert deploy.system_execute(args) == 0
+    text = out.getvalue()
+    if on:
+        assert not os.path.exists(os.path.dirname(_agent_dropin(args)))
+        assert "would write: %s" % _agent_dropin(args) in text
+        assert '"USE_BUILTIN_RIPGREP": "0"' in text
+    else:
+        assert "agent hook is NOT installed" in text
+        assert ["rm", "-f", _agent_dropin(args)] in calls
+        assert os.path.exists(_agent_dropin(args)), "a dry run removes nothing"
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_uninstall_removes_our_agent_dropin_whatever_the_flag(
+        tmp_path, monkeypatch, on):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    _agent_hook(monkeypatch, on=on)
+    args = _args(tmp_path, prefix=prefix)
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write(deploy.render_agent_dropin(prefix))
+    with contextlib.redirect_stdout(io.StringIO()):
+        deploy.system_uninstall(args)
+    assert ["rm", "-f", _agent_dropin(args)] in calls
+
+
+def test_uninstall_leaves_a_file_that_is_not_ours(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    args = _args(tmp_path, prefix=prefix)
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write("{}\n")
+    with contextlib.redirect_stdout(io.StringIO()):
+        deploy.system_uninstall(args)
+    assert not any(_agent_dropin(args) in c for c in calls)
+
+
+def test_uninstall_refuses_a_symlinked_agent_dropin(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    args = _args(tmp_path, prefix=prefix)
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    os.symlink(str(tmp_path / "elsewhere.json"), _agent_dropin(args))
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        assert deploy.system_uninstall(args) == 6
+    assert "managed-settings drop-in" in err.getvalue()
+    assert calls == []
+
+
+def test_a_build_with_the_hook_off_installs_no_plugin(tmp_path):
+    """The entry lists are compiled with the flag, so a disabled build
+    neither copies nor chowns an agent/ it does not carry."""
+    off = load_stamped_deploy(site_values(**{"agent_hook.enabled": False}),
+                              str(tmp_path / "off"))
+    assert off.AGENT_HOOK_ENABLED is False
+    assert "agent" not in off.INSTALLED_ENTRIES
+    assert "agent" not in [rel for rel, _d, _m in off.PAYLOAD_SOURCES]
+    assert not any(rel.startswith("agent/") for rel, _m in off.PAYLOAD_MEMBER_MODES)
+    assert deploy.AGENT_HOOK_ENABLED is True
+    assert "agent" in deploy.INSTALLED_ENTRIES
+    assert ("agent/hooks/walk_blocker_hook.py", "0755") in deploy.PAYLOAD_MEMBER_MODES

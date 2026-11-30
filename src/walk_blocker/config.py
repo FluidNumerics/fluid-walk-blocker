@@ -282,6 +282,28 @@ def check_semantics(schema, data):
                               % (seen_files[key], hook["file"]))
         seen_files[key] = shell
 
+    agent = data["agent_hook"]
+    # The hook compares these word for word with the host an ssh command
+    # names (ADR-0036), so an entry that is empty or carries whitespace
+    # could never match one, and would read as a guarded host that is not.
+    for i, host in enumerate(agent["login_hosts"]):
+        if not host or re.search(r"\s", host):
+            raise ConfigError("agent_hook.login_hosts[%d]" % i,
+                              "%r is not a host name: an entry is one exact "
+                              "name or ssh alias, with no whitespace" % host)
+    # Claude Code reads only `*.json` from its managed-settings directory; a
+    # drop-in under any other name is written, removed, and never read.
+    dropin = agent["managed_settings"]
+    if not dropin.endswith(".json"):
+        raise ConfigError("agent_hook.managed_settings",
+                          "%r does not end in .json, and Claude Code reads "
+                          "only *.json files as managed settings" % dropin)
+    for shell, hook in data["hooks"].items():
+        if posixpath.normpath(hook["file"]) == posixpath.normpath(dropin):
+            raise ConfigError("agent_hook.managed_settings",
+                              "names the same file as hooks.%s.file (%r)"
+                              % (shell, dropin))
+
     # The pattern admits `root`, and `root` is the reader set ADR-0012's
     # incident was: a trail nobody but root could read, so the account that
     # has to decide `--kill` could not. A reader group of root is that state

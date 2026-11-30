@@ -323,8 +323,8 @@ made and passed. Re-run the dry run as root to make it before installing.
 
 There are no path flags: `argparse` rejects `--prefix` and its siblings
 outright. Every location the deployer writes as root is a literal compiled
-from `[install]` and `[hooks.*]` (ADR-0005, ADR-0013) and, once ADR-0036 is
-implemented, `[agent_hook].managed_settings`. A different location
+from `[install]`, `[hooks.*]` and `[agent_hook].managed_settings` (ADR-0005,
+ADR-0013, ADR-0036). A different location
 is a `site.toml` change, a rebuild and a redeploy.
 
 Read the preview in full. If it advertises a location you did not intend,
@@ -403,6 +403,24 @@ account (ADR-0004):
   longer grants, so a changed spool group is revoked rather than left holding
   the journal. A deploy with the option off removes the drop-in and revokes
   every gid it recorded; `--uninstall` does the same.
+- when `[agent_hook].enabled` is on, the Claude Code plugin under
+  `<prefix>/agent` and a managed-settings drop-in at
+  `[agent_hook].managed_settings` (ADR-0036), written root-owned 0644 after
+  the timer is armed. The drop-in names `<prefix>/agent` as a marketplace of
+  source `directory`, turns the plugin on in `enabledPlugins`, and sets
+  `USE_BUILTIN_RIPGREP=0` in `env`, so the Grep and Glob tools run the `rg`
+  on PATH, which is the shim. That variable is not in Claude Code's
+  documentation; it was read from the tool's own binary (ADR-0036), so
+  re-check it after a Claude Code upgrade. Claude Code reads it at the start of every
+  session, from every user's account. With the option off, the deploy
+  removes `<prefix>/agent` and a drop-in at that path that is
+  walk-blocker's, recognised by its `walk-blocker` marketplace entry, and
+  leaves any other file there as it was. With the option on, a file there
+  that is not walk-blocker's refuses the install (exit 6) before its first
+  command, and so does an `rg` that does not resolve in
+  `[install].tool_search_path`: the drop-in turns off Claude Code's own
+  ripgrep, and the shim wraps an `rg` only where it resolves there, so
+  without one the Grep and Glob tools would find nothing for any user.
 
 What it verifies, and refuses on:
 
@@ -425,8 +443,9 @@ What it verifies, and refuses on:
   Any other `install.sh` failure leaves the timer disabled and says so.
   When more than one step fails, the exit status is the most severe and
   the rest are reported on stderr only: a hook-proof failure (4) outranks
-  a journal step that did not land (10, or the status of the journal
-  step's own command). `install.sh` runs while the timer is disabled, so
+  the agent hook's step (the status of its command, or 1 when its drop-in
+  could not be written), which outranks a journal step that did not land
+  (10, or the status of the journal step's own command). `install.sh` runs while the timer is disabled, so
   its output carries a line saying the timer is not armed; that is the
   state at that moment. The deploy enables the timer after it unless it
   stops before that point (§14);
@@ -507,6 +526,30 @@ predecessor's directory on its `PATH`. After a complete uninstall the
 removed `<prefix>/bin` is simply absent from every such `PATH`, and a lookup
 falls through to the real tool, which is harmless.
 
+### Confirm the agent hook fires
+
+With `[agent_hook].enabled` on, the deploy writes the managed-settings
+drop-in and Claude Code reads it when a session starts, so, like the hook
+blocks, it reaches only sessions started after the install. As an ordinary
+user on the node, check the drop-in is there and that the installed hook
+refuses an unbounded walk and stays silent on a scoped one:
+
+```sh
+cat <managed_settings>
+printf '%s\n' '{"hook_event_name": "PreToolUse", "tool_name": "Bash",
+  "tool_input": {"command": "find / -name x"}, "cwd": "/"}' |
+  python3 <prefix>/agent/hooks/walk_blocker_hook.py
+```
+
+The first prints the three settings keys and names `<prefix>/agent`. The
+second prints one JSON line whose `permissionDecision` is `deny` when `/`
+holds an expensive mount, and nothing otherwise; scope the command to a
+directory and it prints nothing. Then start a new Claude Code session, whose
+`/plugin` listing should show `walk-blocker` enabled and whose `/hooks`
+listing should show its `PreToolUse` and `SessionStart` hooks. A hook
+decision is not a
+journal record, so nothing about a denial reaches either trail (ADR-0036).
+
 ### What `deploy.py` exits with
 
 Every status `deploy.py` returns, in each mode, and the step that returns
@@ -516,31 +559,38 @@ it.
 |---|---|---|---|
 | 0 | every mode | the end of the run | `--system`: installed. A dry run: nothing would refuse, and the commands are printed; `--uninstall --dry-run` also prints what the teardown would do to each hook file, and exits 0 when it predicts a hook file left untouched with the run ending 8, since the teardown completes around it. `--uninstall`: removed. `--verify`: every installed file matches its record. |
 | 1 | `--verify` | the comparison | drift: an installed file differs from its record, is missing, or is extra |
+| 1 | `--system` | the agent hook's step, after the timer is armed | with `[agent_hook].enabled` on, the managed-settings drop-in could not be written (ADR-0036). The timer is armed and Layer 2 is running, and the journal step still ran (§8, "What it verifies"). |
 | 2 | every mode | argument parsing | a usage error: no mode, two modes, `--verify --dry-run`, or an unknown argument, which includes every path flag such as `--prefix` (ADR-0005) |
 | 3 | `--system`, `--uninstall` | the root gate, before any check | a writing run as an ordinary user. Its dry run needs no root. |
 | 4 | `--system` | `install.sh --system`'s required-hook proof | Layer 1 is not proven. The units are written and the timer enabled, so Layer 2 is running; best-effort hooks were not written (§8, "What it verifies"). |
 | 4 | `--verify` | reading the record and the files | no answer: the prefix is not a directory, `site.lock.json` is missing or not a record it can read, or a file could not be read. Not a clean result. |
 | 5 | `--system` | after the payload is copied | a copied entry is a symlink, the prefix fails the ownership check before `install.sh` runs, or the spool could not be created. No unit is written and the timer stays disabled. On the first two, the entries this run copied are removed. An entry whose `rm -rf` fails is named on stderr as not removed, and the ownership refusal then says the named entries were NOT removed instead of that the payload was (issue #221). |
 | 5 | `--uninstall`, `--uninstall --dry-run` | the teardown helper's check, before the first command | the deployed `shim/install.sh` or `wrapped_names.sh` failed its checks. Nothing has been touched: the timer and the service are as they were, and the message says how to finish by hand. |
-| 6 | `--system`, `--system --dry-run`, `--uninstall`, `--uninstall --dry-run` | the checks before the first command | a refusal: a root-write path, group, spool, prefix, hook file or journal drop-in failed its check; the prefix carries no payload marker (uninstall only); the payload does not match its own record (ADR-0029), which the install also checks on its snapshot once it is staged; a payload file entry is not a regular file, which the install refuses by `lstat` before it copies anything (install only); the installed `site.toml` is not this build's (ADR-0027, uninstall only); `install.sh`'s own dry run refused (`--system --dry-run` only, and it ends the preview before the other checks); `install.sh`'s own uninstall dry run refused on a hook file (`--uninstall --dry-run` only, issue #219), which the writing helper would refuse only after the units are removed; or a check could not be made with privilege. The install's dry run makes the payload check even when an earlier check refused, and reports both. |
+| 6 | `--system`, `--system --dry-run`, `--uninstall`, `--uninstall --dry-run` | the checks before the first command | a refusal: a root-write path, group, spool, prefix, hook file, journal drop-in or agent hook drop-in failed its check, or with `[agent_hook].enabled` on, a file at the agent drop-in's path is not walk-blocker's, or `rg` does not resolve in `[install].tool_search_path` (install only); the prefix carries no payload marker (uninstall only); the payload does not match its own record (ADR-0029), which the install also checks on its snapshot once it is staged; a payload file entry is not a regular file, which the install refuses by `lstat` before it copies anything (install only); the installed `site.toml` is not this build's (ADR-0027, uninstall only); `install.sh`'s own dry run refused (`--system --dry-run` only, and it ends the preview before the other checks); `install.sh`'s own uninstall dry run refused on a hook file (`--uninstall --dry-run` only, issue #219), which the writing helper would refuse only after the units are removed; or a check could not be made with privilege. The install's dry run makes the payload check even when an earlier check refused, and reports both. |
 | 7 | `--system`, `--uninstall` | the units-down check | the timer or service could not be confirmed inactive, or the timer is still enabled, after both were told to stop. Nothing under the prefix was touched. The uninstall reaches this only once its teardown helper has passed its check; with a bad helper it exits 5 before stopping anything. |
-| 8 | `--uninstall` | the teardown | the units were removed, but `install.sh --uninstall` exited non-zero (8 when it left a hook file untouched because an opening marker in it is not closed, issue #218), or removing a unit file or the journal drop-in, `systemctl daemon-reload`, or a journal revoke failed |
+| 8 | `--uninstall` | the teardown | the units were removed, but `install.sh --uninstall` exited non-zero (8 when it left a hook file untouched because an opening marker in it is not closed, issue #218), or removing a unit file, the journal drop-in or the agent hook's drop-in, `systemctl daemon-reload`, or a journal revoke failed |
 | 9 | `--system` | the ownership check after `install.sh` | the hook blocks and the shim farm are in place, no unit was written and the timer stays disabled |
 | 10 | `--system` | the journal step, last | the journal grant did not land (ADR-0026). The timer is armed and Layer 2 is reporting. |
-| a command's own status | `--system` | `install.sh --system`, or any command whose status the install checks | `install.sh` failed with anything but 4 (its own refusals exit 3), and the timer stays disabled; or a command failed and the run stopped there. While the snapshot is staged (its `install -d`), before the previous units are stopped, they are left as they were. After that and up to `systemctl daemon-reload` — the `rm -rf` that clears a payload directory before its copy, so that a directory that survives is never copied into (issue #221), `cp`, `install`, `chown`, a `chmod` of the ownership pass including the exact mode it sets on each directly-executed script, `daemon-reload` itself — the timer stays disabled. A failed `enable --now` leaves the timer as systemctl left it. In the journal step, after the timer is armed — `systemd-tmpfiles`, `rm` or `setfacl` — it stays armed. A command that could not be started at all has the shell's status: 127 if it was not found, 126 if it was found but could not be run (issue #194). Where the run stops at that command, it is reported as a failed one is, `failed: <cmd>` and then the reason. Where a command's failure does not stop the run, the reason is printed and the step's own outcome follows: the uninstall's teardown exits 7 or 8, a directory copy (`cp -a`) into the snapshot and `install.sh`'s dry run exit 6. A missing `install` stops the snapshot at its `install -d`, with 127. |
+| a command's own status | `--system` | `install.sh --system`, or any command whose status the install checks | `install.sh` failed with anything but 4 (its own refusals exit 3), and the timer stays disabled; or a command failed and the run stopped there. While the snapshot is staged (its `install -d`), before the previous units are stopped, they are left as they were. After that and up to `systemctl daemon-reload` — the `rm -rf` that clears a payload directory before its copy, so that a directory that survives is never copied into (issue #221), `cp`, `install`, `chown`, a `chmod` of the ownership pass including the exact mode it sets on each directly-executed script, `daemon-reload` itself — the timer stays disabled. A failed `enable --now` leaves the timer as systemctl left it. In the agent hook's step or the journal step, after the timer is armed — `rm`, `systemd-tmpfiles` or `setfacl` — it stays armed, and a failure in the agent hook's step does not end the run: the journal step still runs. A command that could not be started at all has the shell's status: 127 if it was not found, 126 if it was found but could not be run (issue #194). Where the run stops at that command, it is reported as a failed one is, `failed: <cmd>` and then the reason. Where a command's failure does not stop the run, the reason is printed and the step's own outcome follows: the uninstall's teardown exits 7 or 8, a directory copy (`cp -a`) into the snapshot and `install.sh`'s dry run exit 6. A missing `install` stops the snapshot at its `install -d`, with 127. |
 
 When more than one step fails, worst case wins, as §8 states under "What it
 verifies": the status is the most severe and the rest are reported on stderr
 only. Every refusal and almost every failure ends the run where it happens,
-so only one status is possible. The exceptions in `--system` all follow a
+so only one status is possible. The exceptions in `--system` follow a
 required hook that failed its proof (4), because the install carries on to
-re-arm Layer 2. If the ownership check after `install.sh` then refuses, the
-status is 9, as above, and the timer stays disabled. If `systemctl
-daemon-reload` or `enable --now` then fails, the status is that command's
-own, not 4, because 4 promises that Layer 2 is running and here it is not
-known to be; `deploy.py` says on stderr that neither layer can be relied on
-(issue #145). If the journal step then fails, the status is 4. Under
-`--verify`, drift and an unreadable file together exit 1. The install's dry
+re-arm Layer 2, or the agent hook's step. If the ownership check after
+`install.sh` then refuses, the status is 9, as above, and the timer stays
+disabled. If `systemctl daemon-reload` or `enable --now` then fails, the
+status is that command's own, not 4, because 4 promises that Layer 2 is
+running and here it is not known to be; `deploy.py` says on stderr that
+neither layer can be relied on (issue #145). If the agent hook's step or the
+journal step then fails after a required hook failed its proof, the status
+is still 4. The agent hook's step runs after the timer is armed, and its
+failure does not end the run: the journal step still runs, and the status is
+the agent step's own (its command's, or 1 when its drop-in could not be
+written) unless a required hook failed its proof. A journal failure after it
+is reported on stderr only. Under `--verify`, drift and an unreadable file
+together exit 1. The install's dry
 run can report two refusals, from its checks and from the payload check, but
 both are 6. Order, not severity, decides between the uninstall's 5 and 7:
 the helper is checked first, so a bad helper exits 5 whether or not the
@@ -1065,7 +1115,10 @@ any check it could not make as an ordinary user rather than reporting it
 clean (ADR-0021). It stops and disables the timer and service and removes
 their unit files; removes the journal drop-in under
 `[install].tmpfiles_dir` and revokes, under each journal directory that
-exists, the read it granted to the gids it records (ADR-0026); strips every hook block
+exists, the read it granted to the gids it records (ADR-0026); removes the
+agent hook's managed-settings drop-in at `[agent_hook].managed_settings`
+when it is walk-blocker's, whatever `[agent_hook].enabled` says now
+(ADR-0036), and leaves the plugin's files with the payload; strips every hook block
 and removes the fish drop-in, for every hook the build knows, enabled or
 not, and whether or not that shell still resolves (ADR-0008, issue #196) —
 for a hook the site does not enable, only a block or a drop-in that is

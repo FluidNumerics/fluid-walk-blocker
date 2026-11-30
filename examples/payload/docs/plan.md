@@ -4,7 +4,7 @@ One page on the architecture as built. The decisions behind each part are
 in `docs/adr/`, cited by number; this page is the map, not the argument. It
 carries no site facts (ADR-0014).
 
-## One rule table, two consumers
+## One rule table, three consumers
 
 `src/walk_blocker/search_rules.py` is the single source of truth for what an
 unbounded walk looks like: per-tool argv profiles — which flags bound a
@@ -15,7 +15,7 @@ class from `/proc/mounts` fields and a `Policy`. Nothing in it is a site
 fact; every threshold and override arrives in the `Policy` the build
 compiles from `site.toml`.
 
-Two consumers read it, and they must agree:
+Three consumers read it, and they must agree:
 
 - **Layer 1, the shim**, cannot import Python. `walk-blocker build`
   generates `shim/guard.sh` from the table and `site.toml`, and a test
@@ -25,8 +25,18 @@ Two consumers read it, and they must agree:
 - **Layer 2, the reaper**, imports the module directly. It is copied
   verbatim into the payload beside `reaper.py` and obeys the node's
   constraint: stdlib-only Python 3.9, no package import.
+- **The agent hook**, when `[agent_hook].enabled` is on, is Layer 1 for
+  Claude Code, whose Bash, Grep and Glob tools never reach the shim
+  (ADR-0036). It is a plugin, `agent/` in the payload, whose `PreToolUse`
+  hook carries its own verbatim copy of the table and every site value as a
+  stamped literal. It reads the call as text, which the shim never has to,
+  so the shared matrix runs through it as well, alongside rows of its own.
+  It denies with the shim's refusal and remedy, closed by a paragraph that
+  leaves the override to the user; it asks under `WALK_BLOCKER_UNSCOPED`,
+  and never allows or rewrites a command. `deploy.py` installs it and a
+  managed-settings drop-in that force-enables it on the node.
 
-A disagreement between the two consumers outranks whatever parsing question
+A disagreement between any two consumers outranks whatever parsing question
 sits underneath it.
 
 ## Two layers, and only one enforces
@@ -155,8 +165,8 @@ question by question.
 `deploy.py` is argumentless (ADR-0005): every location it writes as root is
 a literal compiled from `[install]` and `[hooks.*]`, `argparse` rejects
 `--prefix` outright, and the shape rules that used to validate flags live
-in the schema and one test over the compiled literals. Once ADR-0036 is
-implemented, `[agent_hook].managed_settings` is one more such literal.
+in the schema and one test over the compiled literals.
+`[agent_hook].managed_settings` is one more such literal (ADR-0036).
 What remains, and
 must, is filesystem-state validation — trust chain, traversability,
 ownership, symlinked hook file, payload marker — because a literal path is

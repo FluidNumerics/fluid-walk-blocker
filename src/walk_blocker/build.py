@@ -28,6 +28,21 @@ Payload layout:
     shim/measure.sh         node/shim/measure.sh, verbatim: the shim benchmark (0755)
     shim/measure-flags.sh   node/shim/measure-flags.sh, verbatim: the flag probe (0644)
 
+Only when `[agent_hook].enabled` is true, the Claude Code plugin (ADR-0036):
+
+    agent/.claude-plugin/plugin.json       the plugin manifest
+    agent/.claude-plugin/marketplace.json  agent/ as a one-plugin marketplace
+    agent/hooks/hooks.json                 PreToolUse (Bash|Grep|Glob), SessionStart
+    agent/hooks/walk_blocker_hook.py       node/agent/hooks/..., stamped from
+                                           [filesystems], [shim], [site] and
+                                           [agent_hook] (0755)
+    agent/hooks/search_rules.py            the rule table, verbatim
+    agent/rules.md                         the SessionStart text, rendered
+    agent/skills/walk-blocker/SKILL.md     the playbook skill, rendered
+
+With it false, none of agent/ is emitted, and the payload differs from one
+built before the hook existed only in deploy.py's two `[agent_hook]` literals.
+
 A build refuses an output directory it did not create: one that exists, is
 not empty, and has no `.walk-blocker-build` marker. One that carries the
 marker is wiped and rebuilt. The payload is assembled beside the target and
@@ -40,7 +55,7 @@ import sys
 import tempfile
 
 from . import __version__, config, paths, stamp
-from .render import alternatives, manifest
+from .render import agent, alternatives, manifest
 from .render.shim import RenderError, render_shim, render_wrapped_names
 
 BUILD_MARKER = ".walk-blocker-build"
@@ -52,7 +67,7 @@ MODE_DIR = 0o755
 # Payload-relative paths that are executed directly rather than sourced or
 # imported. Everything else is 0644.
 EXECUTABLE = frozenset(["shim/guard.sh", "shim/install.sh", "shim/measure.sh", "walk-job",
-                        "reaper.py", "deploy.py"])
+                        "reaper.py", "deploy.py", agent.HOOK_REL])
 
 EXIT_OK, EXIT_DIFFERS, EXIT_ERROR = 0, 1, 2
 
@@ -147,12 +162,19 @@ def render_payload(site, site_bytes, version):
             ("shim/measure.sh", os.path.join(node, "shim", "measure.sh")),
             ("shim/measure-flags.sh", os.path.join(node, "shim", "measure-flags.sh"))):
         put(rel, _verbatim(rel, source))
+    with_agent = agent.enabled(site)
+    if with_agent:
+        # The hook imports the payload's own rule table as a sibling, byte
+        # for byte, so a drift between the two is a hash mismatch.
+        put(agent.RULES_REL, _verbatim(agent.RULES_REL, paths.rules_file()))
 
     # Stamped consumers: the source is the same relative path under node/.
     # The digest the lock records as `site_sha256`, from the same function
     # and the same bytes, so the constant and the record cannot disagree.
     values = stamp.SiteValues(site, version, manifest.sha256(site_bytes))
     for rel, required in sorted(stamp.CONSUMERS.items()):
+        if rel in stamp.AGENT_CONSUMERS and not with_agent:
+            continue
         kind = "py" if rel.endswith(".py") else "sh"
         text = _read(os.path.join(node, rel)).decode("utf-8")
         try:
@@ -174,6 +196,9 @@ def render_payload(site, site_bytes, version):
         put(alternatives.PAYLOAD_PATH,
             _generated(alternatives.PAYLOAD_PATH,
                        alternatives.render_page(policy, site, version)))
+        if with_agent:
+            for rel, text in sorted(agent.rendered_files(policy, site, version).items()):
+                put(rel, _generated(rel, text))
     except RenderError as exc:
         raise BuildError(str(exc))
 
