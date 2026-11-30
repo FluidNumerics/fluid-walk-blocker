@@ -175,7 +175,7 @@ HOOK_ROWS = [
     ("process-substitution-in", "cat <(find /scratch -name x)", "/var/tmp", DENY),
     ("process-substitution-first", "diff <(find /scratch) <(ls)", "/var/tmp", DENY),
     ("process-substitution-out", "ls | tee >(grep -r foo /scratch)", "/var/tmp", DENY),
-    # a substitution runs where its command runs
+    # a substitution is judged from the directory the reader has tracked
     ("cd-then-substitution", 'cd /scratch && echo "$(find . -name x)"', "/var/tmp", DENY),
     ("cd-then-assignment", "cd /scratch; x=$(find . -name x)", "/var/tmp", DENY),
     ("cd-away-then-substitution", "cd /var/tmp && echo $(find . -name x)",
