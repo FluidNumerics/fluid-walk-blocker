@@ -27,7 +27,11 @@ What it decides, and the three answers it may give:
   apply to every call it does not object to.
 
 A Bash command is split into simple commands across `&&`, `||`, `;`, `|`,
-`&`, newlines, subshells and command substitutions; the wrappers `env`,
+`&`, newlines and subshells. A substituted command -- `$(...)`, backticks,
+`<(...)` or `>(...)`, also inside `${...}`, `$((...))` or the body of a
+here-document with an unquoted delimiter -- is judged as a command of its
+own, from the directory its simple command runs in. Comments, and the body
+of a here-document with a quoted delimiter, are data. The wrappers `env`,
 `nice`, `ionice`, `timeout`, `nohup`, `command`, `exec`, `stdbuf` and `time`
 are removed; `cd DIR` moves the directory later commands are judged from;
 and `sh -c TEXT` is read as TEXT. `ssh [OPTS] HOST CMD...` to a host named
@@ -147,64 +151,34 @@ _ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 
 class Word(object):
     """One shell word with its quotes removed. `resolved` is False when the
-    shell would expand part of it at run time and this reader cannot."""
+    shell would expand part of it at run time and this reader cannot. `subs`
+    holds the text of each command substituted in it, to be judged as a
+    command of its own where this word's command runs."""
 
-    __slots__ = ("text", "resolved")
+    __slots__ = ("text", "resolved", "subs")
 
-    def __init__(self, text, resolved):
+    def __init__(self, text, resolved, subs=None):
         self.text = text
         self.resolved = resolved
+        self.subs = [] if subs is None else subs
 
 
-def _matching(text, i, open_c, close_c):
-    """Index of the `close_c` that closes the `open_c` before `i`, stepping
-    over quotes and nested pairs."""
-    depth, n = 1, len(text)
-    while i < n:
-        c = text[i]
-        if c == "\\":
-            i += 2
-            continue
-        if c == "'":
-            j = text.find("'", i + 1)
-            if j < 0:
-                raise Unreadable("unterminated quote")
-            i = j + 1
-            continue
-        if c == '"':
-            i = _double_end(text, i + 1) + 1
-            continue
-        if c == open_c:
-            depth += 1
-        elif c == close_c:
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    raise Unreadable("unterminated %s" % open_c)
+# Finding where a substitution ends is lex()'s own scanning, bounded to what
+# the shell steps over inside one: quotes, here-document bodies, `#` comments
+# at a word start, and nested `$(`, `${`, `$((`, `<(`, `>(` and backticks.
+# Anything else it cannot place is Unreadable, and the call gets no decision.
 
-
-def _double_end(text, i):
-    """Index of the `"` that closes a double-quoted string opened before `i`."""
-    n = len(text)
-    while i < n:
-        c = text[i]
-        if c == "\\":
-            i += 2
-            continue
-        if c == '"':
-            return i
-        if c == "$" and text.startswith("$(", i):
-            i = _matching(text, i + 2, "(", ")") + 1
-            continue
-        if c == "`":
-            i = _backtick_end(text, i + 1) + 1
-            continue
-        i += 1
-    raise Unreadable("unterminated double quote")
+def _single_end(text, i):
+    """Index of the `'` that closes a single-quoted string opened before `i`."""
+    j = text.find("'", i)
+    if j < 0:
+        raise Unreadable("unterminated quote")
+    return j
 
 
 def _backtick_end(text, i):
+    """Index of the backtick that closes one opened before `i`: the first one
+    not escaped, as the shell finds it."""
     n = len(text)
     while i < n:
         if text[i] == "\\":
@@ -216,20 +190,84 @@ def _backtick_end(text, i):
     raise Unreadable("unterminated backtick")
 
 
-def _dollar(text, i, subs):
+def _sub_end(text, i, depth):
+    """Index of the `)` that closes a `$(`, `<(` or `>(` opened before `i`,
+    found by lex()'s own scanning of the body."""
+    if depth > MAX_NESTING:
+        raise Unreadable("nested too deep")
+    return _lex(text, i, depth + 1, closing=True)[1]
+
+
+def _step(text, i, subs, depth):
+    """The index past the quote or expansion that starts at `i`, collecting
+    command substitutions into `subs`; None when `text[i]` starts neither."""
+    c = text[i]
+    if c == "\\":
+        return i + 2
+    if c == "'":
+        return _single_end(text, i + 1) + 1
+    if c == '"':
+        return _double(text, i + 1, subs, depth)[0] + 1
+    if c == "$":
+        return _dollar(text, i, subs, depth)[0]
+    if c == "`":
+        end = _backtick_end(text, i + 1)
+        subs.append(text[i + 1:end])
+        return end + 1
+    return None
+
+
+def _brace_end(text, i, subs, depth):
+    """Index of the `}` that closes a `${` opened before `i`. As in bash, the
+    first `}` outside quotes and nested expansions closes it."""
+    n = len(text)
+    while i < n:
+        if text[i] == "}":
+            return i
+        j = _step(text, i, subs, depth)
+        i = i + 1 if j is None else j
+    raise Unreadable("unterminated ${")
+
+
+def _arith_end(text, i, subs, depth):
+    """The index past the `))` that closes a `$((` opened before `i`."""
+    parens, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "(":
+            parens += 1
+        elif c == ")":
+            if parens == 0:
+                if text.startswith("))", i):
+                    return i + 2
+                raise Unreadable("unterminated $((")
+            parens -= 1
+        else:
+            j = _step(text, i, subs, depth)
+            if j is not None:
+                i = j
+                continue
+        i += 1
+    raise Unreadable("unterminated $((")
+
+
+def _dollar(text, i, subs, depth):
     """Step over one `$` expansion at `i`. Returns (next index, literal),
     where `literal` is the text it stands for when it is knowable -- only a
-    bare `$` -- and None otherwise. Command substitutions are collected into
-    `subs`, to be judged as commands of their own."""
+    bare `$` -- and None otherwise. Command substitutions, including one
+    inside `${...}` or `$((...))`, are collected into `subs`, to be judged
+    as commands of their own."""
+    if depth > MAX_NESTING:
+        raise Unreadable("nested too deep")
     n = len(text)
     if text.startswith("$((", i):
-        return _matching(text, i + 3, "(", ")") + 2, None
+        return _arith_end(text, i + 3, subs, depth + 1), None
     if text.startswith("$(", i):
-        end = _matching(text, i + 2, "(", ")")
+        end = _sub_end(text, i + 2, depth)
         subs.append(text[i + 2:end])
         return end + 1, None
     if text.startswith("${", i):
-        return _matching(text, i + 2, "{", "}") + 1, None
+        return _brace_end(text, i + 2, subs, depth + 1) + 1, None
     if text.startswith("$'", i):
         j = i + 2
         while j < n and text[j] != "'":
@@ -245,22 +283,82 @@ def _dollar(text, i, subs):
     return i + 1, "$"
 
 
-def lex(text, subs):
-    """Tokens: ("w", Word) and ("op", operator). Newlines are operators;
-    comments and here-document bodies are dropped."""
+def _double(text, i, subs, depth, closer='"'):
+    """Read a double-quoted string opened before `i` -- or, with `closer`
+    None, an unquoted here-document body to the end of `text`. Returns the
+    index of the closing quote (the end of `text` for a body), the text, and
+    whether it is all knowable. Command substitutions are collected into
+    `subs`."""
+    out, ok, n = [], True, len(text)
+    escapable = '$`\\\n' + (closer or "")
+    while i < n:
+        c = text[i]
+        if c == closer:
+            return i, "".join(out), ok
+        if c == "\\" and i + 1 < n and text[i + 1] in escapable:
+            if text[i + 1] != "\n":
+                out.append(text[i + 1])
+            i += 2
+            continue
+        if c == "$":
+            i, literal = _dollar(text, i, subs, depth)
+            out.append(literal or "$")
+            ok = ok and literal is not None
+            continue
+        if c == "`":
+            end = _backtick_end(text, i + 1)
+            subs.append(text[i + 1:end])
+            out.append("`")
+            ok = False
+            i = end + 1
+            continue
+        out.append(c)
+        i += 1
+    if closer is None:
+        return n, "".join(out), ok
+    raise Unreadable("unterminated double quote")
+
+
+def lex(text):
+    """Tokens: ("w", Word) and ("op", operator). Newlines are operators and
+    comments are dropped. A here-document body is dropped too; the shell
+    expands an unquoted delimiter's body, so the commands substituted in it
+    are collected into the delimiter word's `subs`."""
+    return _lex(text, 0, 0, closing=False)[0]
+
+
+def _command_position(tokens):
+    """Whether the next word starts a command."""
+    if not tokens:
+        return True
+    kind, value = tokens[-1]
+    if kind == "op":
+        return value not in _REDIRECTS
+    return value.resolved and value.text in _RESERVED
+
+
+def _lex(text, i, depth, closing):
+    """(tokens, end) for `text` from `i`. With `closing`, the text is a
+    substitution's body and `end` is the index of the `)` that closes it;
+    otherwise it runs to the end of `text`."""
     tokens = []
-    word, resolved = None, True
+    word, resolved, quoted, subs = None, True, False, []
     pending_heredocs, want_delimiter = [], None
-    i, n = 0, len(text)
+    parens, n = 0, len(text)
 
     def flush():
-        nonlocal word, resolved, want_delimiter
+        nonlocal word, resolved, quoted, subs, want_delimiter
         if word is not None:
+            w = Word(word, resolved, subs)
             if want_delimiter is not None:
-                pending_heredocs.append((word, want_delimiter == "<<-"))
+                pending_heredocs.append((w, want_delimiter == "<<-", quoted))
                 want_delimiter = None
-            tokens.append(("w", Word(word, resolved)))
-        word, resolved = None, True
+            elif (closing and word == "case" and resolved
+                  and _command_position(tokens)):
+                # A pattern's `)` would close the substitution early.
+                raise Unreadable("case inside a substitution")
+            tokens.append(("w", w))
+        word, resolved, quoted, subs = None, True, False, []
 
     while i < n:
         c = text[i]
@@ -269,24 +367,25 @@ def lex(text, subs):
                 raise Unreadable("trailing backslash")
             if text[i + 1] != "\n":
                 word = (word or "") + text[i + 1]
+                quoted = True
             i += 2
             continue
         if c == "'":
-            j = text.find("'", i + 1)
-            if j < 0:
-                raise Unreadable("unterminated quote")
-            word = (word or "") + text[i + 1:j]
-            i = j + 1
+            end = _single_end(text, i + 1)
+            word = (word or "") + text[i + 1:end]
+            quoted = True
+            i = end + 1
             continue
         if c == '"':
-            end = _double_end(text, i + 1)
-            part, ok = _double_body(text[i + 1:end], subs)
+            end, part, ok = _double(text, i + 1, subs, depth)
             word = (word or "") + part
             resolved = resolved and ok
+            quoted = True
             i = end + 1
             continue
         if c == "$":
-            i, literal = _dollar(text, i, subs)
+            quoted = quoted or text.startswith("$'", i)
+            i, literal = _dollar(text, i, subs, depth)
             word = (word or "") + (literal or "$")
             resolved = resolved and literal is not None
             continue
@@ -294,6 +393,15 @@ def lex(text, subs):
             end = _backtick_end(text, i + 1)
             subs.append(text[i + 1:end])
             word = (word or "") + "`"
+            resolved = False
+            i = end + 1
+            continue
+        if c in "<>" and text.startswith("(", i + 1):
+            # Process substitution: the word is a path the shell makes up,
+            # and the body is a command of its own.
+            end = _sub_end(text, i + 2, depth)
+            subs.append(text[i + 2:end])
+            word = (word or "") + c
             resolved = False
             i = end + 1
             continue
@@ -310,14 +418,22 @@ def lex(text, subs):
             tokens.append(("op", "\n"))
             i += 1
             if pending_heredocs:
-                i = _skip_heredocs(text, i, pending_heredocs)
+                i = _heredoc_bodies(text, i, pending_heredocs, depth)
                 del pending_heredocs[:]
             continue
         if c in ";|&()<>":
             if c in "<>" and word is not None and word.isdigit() and resolved:
                 word = None  # the fd number of `2>file` belongs to the operator
             flush()
+            if c == ")" and closing and parens == 0:
+                if pending_heredocs:
+                    raise Unreadable("unterminated here-document")
+                return tokens, i
             op = next(o for o in _OPERATORS if text.startswith(o, i))
+            if op == "(":
+                parens += 1
+            elif op == ")":
+                parens -= 1
             tokens.append(("op", op))
             if op in ("<<", "<<-"):
                 want_delimiter = op
@@ -326,72 +442,57 @@ def lex(text, subs):
         word = (word or "") + c
         i += 1
     flush()
+    if closing:
+        raise Unreadable("unterminated substitution")
     if pending_heredocs:
         raise Unreadable("unterminated here-document")
-    return tokens
+    return tokens, n
 
 
-def _double_body(body, subs):
-    """The text of a double-quoted string, and whether it is all knowable."""
-    out, ok, i, n = [], True, 0, len(body)
-    while i < n:
-        c = body[i]
-        if c == "\\" and i + 1 < n and body[i + 1] in '$`"\\\n':
-            if body[i + 1] != "\n":
-                out.append(body[i + 1])
-            i += 2
-            continue
-        if c == "$":
-            i, literal = _dollar(body, i, subs)
-            out.append(literal or "$")
-            ok = ok and literal is not None
-            continue
-        if c == "`":
-            end = _backtick_end(body, i + 1)
-            subs.append(body[i + 1:end])
-            out.append("`")
-            ok = False
-            i = end + 1
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out), ok
-
-
-def _skip_heredocs(text, i, heredocs):
-    """The index past every pending here-document body that starts at `i`."""
-    for delimiter, strip_tabs in heredocs:
+def _heredoc_bodies(text, i, heredocs, depth):
+    """The index past every pending here-document body that starts at `i`.
+    The commands substituted in an unquoted delimiter's body go into that
+    word's `subs`; a quoted delimiter's body is data."""
+    for word, strip_tabs, quoted in heredocs:
+        start = i
         while True:
             if i >= len(text):
                 raise Unreadable("unterminated here-document")
             j = text.find("\n", i)
-            line = text[i:] if j < 0 else text[i:j]
+            line_start, line = i, (text[i:] if j < 0 else text[i:j])
             i = len(text) if j < 0 else j + 1
-            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+            if (line.lstrip("\t") if strip_tabs else line) == word.text:
                 break
+        if not quoted:
+            _double(text[start:line_start], 0, word.subs, depth, closer=None)
     return i
 
 
 def simple_commands(tokens):
-    """The token stream as a list of ("cmd", words, stdin_is_piped),
-    ("push",) and ("pop",) items, the last two around a subshell."""
-    items, words, piped, redirected = [], [], False, False
+    """The token stream as a list of ("cmd", words, stdin_is_piped, subs),
+    ("push",) and ("pop",) items, the last two around a subshell. `subs` is
+    every command substituted in the command's words and redirections."""
+    items, words, subs, piped, redirected = [], [], [], False, False
     i = 0
 
     def close():
-        if words:
-            items.append(("cmd", list(words), piped or redirected))
+        if words or subs:
+            items.append(("cmd", list(words), piped or redirected, list(subs)))
         del words[:]
+        del subs[:]
 
     while i < len(tokens):
         kind, value = tokens[i]
         if kind == "w":
             words.append(value)
+            subs.extend(value.subs)
             i += 1
             continue
         if value in _REDIRECTS:
             if value in _STDIN_REDIRECTS:
                 redirected = True
+            if i + 1 < len(tokens) and tokens[i + 1][0] == "w":
+                subs.extend(tokens[i + 1][1].subs)
             i += 2  # the operator and its target
             continue
         close()
@@ -620,14 +721,16 @@ _UNKNOWN_CWD = "/\x00walk-blocker-unknown-cwd"
 
 
 def judge_text(text, ctx, remote_mounts, nesting=0):
-    """The first Finding among the simple commands of `text`, or None."""
+    """The first Finding among the simple commands of `text`, or None.
+
+    The commands substituted in a simple command run before it, where it
+    runs, so each is judged first, from the directory and with the escape
+    hatch in force at that point; a `cd` inside one does not leak out.
+    """
     if nesting > MAX_NESTING:
         raise Unreadable("nested too deep")
-    subs = []
-    items = simple_commands(lex(text, subs))
-    start = ctx.cwd
     stack = []
-    for item in items:
+    for item in simple_commands(lex(text)):
         if item[0] == "push":
             stack.append((ctx.cwd, ctx.escape))
             continue
@@ -635,12 +738,13 @@ def judge_text(text, ctx, remote_mounts, nesting=0):
             if stack:
                 ctx.cwd, ctx.escape = stack.pop()
             continue
-        found = _judge_simple(item[1], item[2], ctx, remote_mounts, nesting)
-        if found is not None:
-            return found
-    for sub in subs:
-        found = judge_text(sub, Context(start, ctx.mounts, ctx.host, ctx.escape),
-                           remote_mounts, nesting + 1)
+        _cmd, words, piped, subs = item
+        for sub in subs:
+            found = judge_text(sub, Context(ctx.cwd, ctx.mounts, ctx.host, ctx.escape),
+                               remote_mounts, nesting + 1)
+            if found is not None:
+                return found
+        found = _judge_simple(words, piped, ctx, remote_mounts, nesting)
         if found is not None:
             return found
     return None
