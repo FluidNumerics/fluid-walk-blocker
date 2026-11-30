@@ -7192,21 +7192,44 @@ def test_an_install_with_the_hook_on_writes_the_dropin_after_the_timer(
                    for c in calls[enable_at:])
 
 
+def _hook_off_deploy(tmp_path, monkeypatch):
+    """A deployer STAMPED with [agent_hook].enabled false, as a real build
+    with the hook off is: its entry lists carry no agent/, so its copy loop
+    neither copies nor removes one. Monkeypatching the flag on the suite's
+    own module leaves agent/ in those lists, and then the copy loop's own
+    `rm -rf` stands in for the removal under test. The autouse fixture's
+    moves and the path-trust stubs are applied to it."""
+    off = load_stamped_deploy(site_values(**{"agent_hook.enabled": False}),
+                              str(tmp_path / "off"))
+    assert off.AGENT_HOOK_ENABLED is False
+    _point_at_tmp(off, tmp_path, monkeypatch)
+    monkeypatch.setattr(off, "_is_root", lambda: True)
+    monkeypatch.setattr(off, "unowned_by", lambda root, uid=0: [])
+    monkeypatch.setattr(off, "untrusted_prefix_chain",
+                        lambda prefix, trusted_uids=(0,), trusted_gids=(): [])
+    monkeypatch.setattr(off, "untraversable_for_users", lambda prefix: [])
+    monkeypatch.setattr(off, "payload_blockers", lambda root, privileged: ([], []))
+    return off
+
+
 def test_turning_the_hook_off_removes_our_dropin_and_the_plugin(
         tmp_path, monkeypatch):
-    monkeypatch.setattr(deploy, "_is_root", lambda: True)
-    pass_prefix_checks(monkeypatch)
+    off = _hook_off_deploy(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setattr(deploy, "run", recording_run(calls))
-    args = _args(tmp_path)
+    monkeypatch.setattr(off, "run", recording_run(calls))
+    args = argparse.Namespace(dry_run=False, **off.default_paths())
     os.makedirs(os.path.dirname(_agent_dropin(args)))
     with open(_agent_dropin(args), "w") as fh:
-        fh.write(deploy.render_agent_dropin(args.prefix))
-    _agent_hook(monkeypatch, on=False)
+        fh.write(off.render_agent_dropin(args.prefix))
     with contextlib.redirect_stdout(io.StringIO()):
-        assert deploy.system_execute(args) == 0
+        assert off.system_execute(args) == 0
     assert ["rm", "-f", _agent_dropin(args)] in calls
-    assert ["rm", "-rf", os.path.join(args.prefix, "agent")] in calls
+    agent = os.path.join(args.prefix, "agent")
+    assert not any(c[0] == "cp" and c[-1] == agent for c in calls)
+    removals = [i for i, c in enumerate(calls) if c == ["rm", "-rf", agent]]
+    enable_at = next(i for i, c in enumerate(calls)
+                     if c[:3] == ["systemctl", "enable", "--now"])
+    assert len(removals) == 1 and removals[0] > enable_at, calls
 
 
 def test_with_the_hook_off_a_file_that_is_not_ours_is_left(tmp_path, monkeypatch):
