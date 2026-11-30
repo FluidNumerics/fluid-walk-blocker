@@ -17,6 +17,7 @@ read is the example site's (ADR-0014).
 
 import argparse
 import contextlib
+import errno
 import functools
 import grp
 import hashlib
@@ -7230,6 +7231,65 @@ def test_turning_the_hook_off_removes_our_dropin_and_the_plugin(
     enable_at = next(i for i, c in enumerate(calls)
                      if c[:3] == ["systemctl", "enable", "--now"])
     assert len(removals) == 1 and removals[0] > enable_at, calls
+
+
+def _failing_agent_step(failure):
+    def agent_step(args, env=None):
+        raise failure
+    return agent_step
+
+
+@pytest.mark.parametrize("failure,status", [
+    (SystemExit(3), 3), (OSError(errno.EROFS, "Read-only file system"), 1)])
+@pytest.mark.parametrize("installer_rc", [0, 4])
+def test_a_failed_agent_step_still_runs_the_journal_step(
+        tmp_path, monkeypatch, failure, status, installer_rc):
+    """The agent step runs after the timer is armed, and a failure in it
+    is ranked, not raised: the journal step's grant and revoke still run,
+    and a required hook's failed proof (4) still outranks it."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    monkeypatch.setattr(deploy, "run", recording_run([], installer_rc=installer_rc))
+    monkeypatch.setattr(deploy, "agent_step", _failing_agent_step(failure))
+    journal = []
+    monkeypatch.setattr(deploy, "journal_step",
+                        lambda args, env=None: journal.append(args) or 0)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(_args(tmp_path)) == (
+            4 if installer_rc == 4 else status)
+    assert len(journal) == 1, "the journal step was skipped"
+    assert "the agent hook is not installed as configured" in err.getvalue()
+
+
+def test_a_failed_agent_step_outranks_a_failed_journal_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    monkeypatch.setattr(deploy, "run", recording_run([]))
+    monkeypatch.setattr(deploy, "agent_step", _failing_agent_step(SystemExit(3)))
+
+    def journal_step(args, env=None):
+        raise SystemExit(9)
+    monkeypatch.setattr(deploy, "journal_step", journal_step)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(io.StringIO()):
+        assert deploy.system_execute(_args(tmp_path)) == 3
+
+
+def test_with_the_hook_off_the_dropin_goes_before_the_plugin(tmp_path, monkeypatch):
+    """A drop-in is never left naming a plugin directory that is gone."""
+    off = _hook_off_deploy(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(off, "run", recording_run(calls))
+    args = argparse.Namespace(dry_run=False, **off.default_paths())
+    os.makedirs(os.path.dirname(_agent_dropin(args)))
+    with open(_agent_dropin(args), "w") as fh:
+        fh.write(off.render_agent_dropin(args.prefix))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert off.system_execute(args) == 0
+    assert calls.index(["rm", "-f", _agent_dropin(args)]) \
+        < calls.index(["rm", "-rf", os.path.join(args.prefix, "agent")])
 
 
 def test_with_the_hook_off_a_file_that_is_not_ours_is_left(tmp_path, monkeypatch):

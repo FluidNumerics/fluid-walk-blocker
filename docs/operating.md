@@ -443,8 +443,9 @@ What it verifies, and refuses on:
   Any other `install.sh` failure leaves the timer disabled and says so.
   When more than one step fails, the exit status is the most severe and
   the rest are reported on stderr only: a hook-proof failure (4) outranks
-  a journal step that did not land (10, or the status of the journal
-  step's own command). `install.sh` runs while the timer is disabled, so
+  the agent hook's step (the status of its command, or 1 when its drop-in
+  could not be written), which outranks a journal step that did not land
+  (10, or the status of the journal step's own command). `install.sh` runs while the timer is disabled, so
   its output carries a line saying the timer is not armed; that is the
   state at that moment. The deploy enables the timer after it unless it
   stops before that point (§14);
@@ -574,14 +575,19 @@ it.
 When more than one step fails, worst case wins, as §8 states under "What it
 verifies": the status is the most severe and the rest are reported on stderr
 only. Every refusal and almost every failure ends the run where it happens,
-so only one status is possible. The exceptions in `--system` all follow a
+so only one status is possible. The exceptions in `--system` follow a
 required hook that failed its proof (4), because the install carries on to
-re-arm Layer 2. If the ownership check after `install.sh` then refuses, the
-status is 9, as above, and the timer stays disabled. If `systemctl
-daemon-reload` or `enable --now` then fails, the status is that command's
-own, not 4, because 4 promises that Layer 2 is running and here it is not
-known to be; `deploy.py` says on stderr that neither layer can be relied on
-(issue #145). If the journal step then fails, the status is 4. Under
+re-arm Layer 2, or the agent hook's step. If the ownership check after
+`install.sh` then refuses, the status is 9, as above, and the timer stays
+disabled. If `systemctl daemon-reload` or `enable --now` then fails, the
+status is that command's own, not 4, because 4 promises that Layer 2 is
+running and here it is not known to be; `deploy.py` says on stderr that
+neither layer can be relied on (issue #145). If the agent hook's step or the
+journal step then fails, the status is 4. The agent hook's step runs after
+the timer is armed, and its failure does not end the run: the journal step
+still runs, and the status is the agent step's own (its command's, or 1 when
+its drop-in could not be written) unless a required hook failed its proof.
+A journal failure after it is reported on stderr only. Under
 `--verify`, drift and an unreadable file together exit 1. The install's dry
 run can report two refusals, from its checks and from the payload check, but
 both are 6. Order, not severity, decides between the uninstall's 5 and 7:

@@ -4040,12 +4040,29 @@ def system_execute(args, env=None):
 
     # After the timer is armed, like the journal step below: the agent hook
     # is Layer 1, and its upkeep must not cost the node Layer 2. With the
-    # hook off, a plugin an earlier install copied is taken back as well, so
-    # nothing under the prefix is left for a drop-in to name.
-    if not AGENT_HOOK_ENABLED:
-        run(["rm", "-rf", os.path.join(args.prefix, AGENT_DIR)],
-            dry_run=args.dry_run, env=env)
-    agent_step(args, env=env)
+    # hook off, a plugin an earlier install copied is taken back as well,
+    # after the drop-in, so no drop-in is left naming a plugin that is gone.
+    # A failure here is reported and ranked, and does not end the run: the
+    # journal step's grant and revoke still run.
+    agent_rc = 0
+    try:
+        agent_step(args, env=env)
+        if not AGENT_HOOK_ENABLED:
+            run(["rm", "-rf", os.path.join(args.prefix, AGENT_DIR)],
+                dry_run=args.dry_run, env=env)
+    except SystemExit as exc:
+        # run() has already written the failed command and its stderr.
+        agent_rc = exc.code if isinstance(exc.code, int) and exc.code else 1
+    except OSError as exc:
+        sys.stderr.write("deploy.py: the agent hook's drop-in at %s could not "
+                         "be written: %s\n"
+                         % (canonical_prefix(args.managed_settings), exc))
+        agent_rc = 1
+    if agent_rc:
+        sys.stderr.write(
+            "deploy.py: the agent hook is not installed as configured (above).\n"
+            "  The timer is armed and Layer 2 is running. Fix the cause, then\n"
+            "  re-run this install.\n")
 
     # Last, after the timer is armed: the grant is about who can READ
     # Layer 1's records, and a failure in it must not cost the node Layer 2.
@@ -4053,18 +4070,23 @@ def system_execute(args, env=None):
         rc = journal_step(args, env=env)
     except SystemExit:
         # run() has already written the failed command and its stderr, so
-        # the journal's failure is reported; under an unproven hook it does
-        # not get the exit status as well (worst case wins, below).
-        if not hooks_unproven:
+        # the journal's failure is reported; under an unproven hook or a
+        # failed agent step it does not get the exit status as well (worst
+        # case wins, below).
+        if not hooks_unproven and not agent_rc:
             raise
-        return INSTALL_HOOKS_UNPROVEN
+        rc = 0
     # Worst case wins. When more than one step fails, the exit status is the
     # most severe and the rest are reported on stderr only: a hook-proof
-    # failure (4) outranks a journal step that did not land (10, or a
+    # failure (4) outranks the agent hook's step (its command's status, or
+    # 1), which outranks a journal step that did not land (10, or a
     # command's own status), whose explanation journal_step() has written
-    # above. Swapping these two returns would let the journal hide the hook.
+    # above. Swapping these returns would let a later step hide an earlier
+    # Layer 1 failure.
     if hooks_unproven:
         return INSTALL_HOOKS_UNPROVEN
+    if agent_rc:
+        return agent_rc
     if rc != 0:
         return rc
 
