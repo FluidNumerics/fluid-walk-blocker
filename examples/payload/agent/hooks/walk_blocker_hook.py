@@ -89,7 +89,7 @@ import search_rules as R  # noqa: E402
 # Compiled site values (ADR-0013). Every line marked GENERATED is rewritten
 # by `walk-blocker build`; the values in the tree are the example site's.
 # --------------------------------------------------------------------------
-__version__ = '0.3.3'  # GENERATED from VERSION
+__version__ = '0.4.0'  # GENERATED from VERSION
 
 # The mount policy, field by field, as the reaper carries it. The shim and
 # the reaper are compiled from the same site.toml, and the agreement test
