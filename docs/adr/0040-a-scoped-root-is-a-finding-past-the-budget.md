@@ -76,6 +76,12 @@ mount once it is past it: `runaway_traversal` with its parent alive,
   scoped root is not scoped-only, and counts as it always did.
 - A root the shim refuses names the finding ahead of a scoped one, so the
   trail's `reason` says `in_scoped_subtree` only when no other reason holds.
+- A `find` with no path operand and an absolute path elsewhere in argv
+  (`find -name x -newer /etc/hosts`) walks the cwd, but the operand scan
+  cannot tell that path from an unmodelled leading option, so the walk is
+  `unparsed_traversal` from a scoped cwd, as it was before this record and as
+  it is from a cheap cwd. That verdict is never killed, so such a walk is
+  reported and not budgeted.
 - A scoped, orphaned walk past the budget with almost no CPU is
   `orphan_traversal`, not `orphan_idle`, whether it is blocked or sleeping.
   It is on an expensive mount, which `orphan_idle` excludes, as it already
@@ -105,7 +111,8 @@ calibrated as they always were.
 ## Site config touched
 
 - `[filesystems].unscoped_depth`, which the reaper already read through
-  `judge_root()`: a root at least that deep is now a hit with the reason
-  `in_scoped_subtree`, which `classify()` holds to
-  `[reaper].traversal_budget_s` and leaves out of fan-out.
+  `judge_root()`: a root at least this many components below an expensive
+  mount point is now a hit with the reason `in_scoped_subtree`, which
+  `classify()` holds to `[reaper].traversal_budget_s` and leaves out of
+  fan-out.
 - `[reaper].traversal_budget_s`, now applied to scoped roots as well.
