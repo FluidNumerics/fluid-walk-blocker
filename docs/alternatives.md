@@ -182,10 +182,11 @@ one is recognised for what it is:
   reaper keys tool identity on `argv[0]`, never on `comm`. Verdict
   `orphan_traversal` when its parent had gone.
 - **`bash -c "cd …; grep -rlI PATTERN <mount>/a/b"`** — a recursive
-  search from a root deep enough to be scoped work, so the shim allowed it,
-  still in D state hours later from a session whose client had gone. Verdict
-  `runaway_traversal` with reason `in_scoped_subtree`, once past the budget
-  (ADR-0040).
+  search from a root deep enough to be scoped work, so the shim allowed it.
+  It stayed in D state for hours from a session whose client had gone, and
+  the reaper could only count its D streak. Since ADR-0040 the reaper names
+  it `runaway_traversal` with reason `in_scoped_subtree` once it passes the
+  budget.
 - **`find <mount> … -maxdepth 6`** — bounded-looking, over the allowance,
   three days in D state before anyone looked.
 - **`uvx rg …`** — a tool fetched and run from a cache directory, outside

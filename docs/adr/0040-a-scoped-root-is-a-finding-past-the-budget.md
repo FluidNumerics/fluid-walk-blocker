@@ -76,9 +76,11 @@ mount once it is past it: `runaway_traversal` with its parent alive,
   scoped root is not scoped-only, and counts as it always did.
 - A root the shim refuses names the finding ahead of a scoped one, so the
   trail's `reason` says `in_scoped_subtree` only when no other reason holds.
-- A blocked, scoped, orphaned walk with almost no CPU past the budget is
-  `orphan_traversal`, not `orphan_idle`: it is on an expensive mount, which
-  `orphan_idle` excludes, as it already did for a root the shim refuses.
+- A scoped, orphaned walk past the budget with almost no CPU is
+  `orphan_traversal`, not `orphan_idle`, whether it is blocked or sleeping.
+  It is on an expensive mount, which `orphan_idle` excludes, as it already
+  did for a root the shim refuses. Under `--kill` such a walk is now killed;
+  before this record a sleeping one was `orphan_idle`, which is never killed.
 - `test_layer2_agrees_with_layer1_on_every_matrix_row` still holds: Layer 2
   now reports a superset of what it did.
 - Tests: `test_a_scoped_walk_past_budget_with_a_parent_is_a_runaway`,
@@ -102,6 +104,8 @@ calibrated as they always were.
 
 ## Site config touched
 
-- `[filesystems].unscoped_depth`, now read by the reaper only to name the
-  reason.
+- `[filesystems].unscoped_depth`, which the reaper already read through
+  `judge_root()`: a root at least that deep is now a hit with the reason
+  `in_scoped_subtree`, which `classify()` holds to
+  `[reaper].traversal_budget_s` and leaves out of fan-out.
 - `[reaper].traversal_budget_s`, now applied to scoped roots as well.
