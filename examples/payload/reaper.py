@@ -795,10 +795,11 @@ def traversal_roots(proc, mounts, policy=None, cheap_mounts=()):
         # scan that charged nothing fell back to the default root, which is
         # right for `find -name foo` and wrong for a leading option this table
         # does not model, and an absolute path left over in argv is what tells
-        # those apart. It must not SUPPRESS the fallback's hits -- Layer 1
-        # judges that same cwd, and the two agreeing is an invariant with a
-        # test on it. So it only speaks up when the fallback found nothing,
-        # which is exactly the case that would otherwise be silence.
+        # those apart. It must not SUPPRESS a hit the shim would refuse --
+        # Layer 1 judges that same cwd, and the two agreeing is an invariant
+        # with a test on it. So it speaks up when the fallback found nothing,
+        # or found only `in_scoped_subtree` hits (ADR-0040): the cwd is merely
+        # deep, and the absolute path left in argv may be the walk's real root.
         unclaimed = R.unclaimed_absolute_root(profile, proc.argv)
         # Inside the same try: this is another argv scan, and the third state
         # exists so a parser failure is reported rather than returned as a
