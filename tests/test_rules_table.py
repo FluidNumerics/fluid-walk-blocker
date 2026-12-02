@@ -791,6 +791,16 @@ def test_judge_root_without_scope_names_the_innermost_mount(mounts, policy):
     assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
 
 
+def test_judge_root_without_scope_names_the_innermost_of_nested_mounts(
+        tmp_path, policy):
+    table = tmp_path / "mounts"
+    table.write_text("fast /big wekafs rw 0 0\n"
+                     "fast /big/proj wekafs rw 0 0\n")
+    nested = R.read_mounts(str(table), policy)
+    hit = R.judge_root("/big/proj/a/b", nested, policy, honor_scope=False)
+    assert hit == ("/big/proj", "wekafs", "in_scoped_subtree")
+
+
 def test_judge_root_without_scope_keeps_every_other_reason(mounts, policy):
     for path in ("/scratch", "/scratch/someone", "/", "/home"):
         assert (R.judge_root(path, mounts, policy, honor_scope=False)
