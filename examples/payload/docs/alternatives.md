@@ -155,8 +155,8 @@ the mount's own `maxdepth` where the site measured one.
 ## Shapes Layer 2 has seen
 
 The reaper reads the whole process table every poll and names what the shim
-could not stop. These are the shapes its trails have carried, so that a new
-one is recognised for what it is:
+could not stop. These are the shapes its trails have carried, and one it
+could only count, so that a new one is recognized for what it is:
 
 - **`ssh host 'find A B -name … | head'`** — the founding incident: two
   roots, a reader that never received its lines, orphaned on teardown,
@@ -185,8 +185,9 @@ one is recognised for what it is:
   search from a root deep enough to be scoped work, so the shim allowed it.
   It stayed in D state for hours from a session whose client had gone, and
   the reaper could only count its D streak. Since ADR-0040 the reaper names
-  it `runaway_traversal` with reason `in_scoped_subtree` once it passes the
-  budget.
+  it once it passes the budget, with reason `in_scoped_subtree`:
+  `runaway_traversal` with its parent alive, `orphan_traversal` once its
+  parent has gone.
 - **`find <mount> … -maxdepth 6`** — bounded-looking, over the allowance,
   three days in D state before anyone looked.
 - **`uvx rg …`** — a tool fetched and run from a cache directory, outside
