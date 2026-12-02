@@ -837,12 +837,17 @@ def traversal_roots(proc, mounts, policy=None):
             hits.append((path, hit[0], hit[1], hit[2]))
     # A root the shim refuses names the finding ahead of a merely scoped one.
     hits.sort(key=lambda h: h[3] == SCOPED_REASON)
-    if not hits and unclaimed is not None:
+    if unclaimed is not None and all(h[3] == SCOPED_REASON for h in hits):
         # The default root was cheap AND the scan never charged the absolute
         # path sitting in argv. Reported as a parse failure, because that is
         # what it is: `bfs -S dfs / -name x` from a cheap cwd walks the whole
         # filesystem and this code cannot see it. Silence here is the clean
         # bill of health this function must never give.
+        #
+        # A scoped cwd counts as cheap here (ADR-0040). Its hit is the
+        # fallback's guess, not the walked root: letting it stand would name
+        # the cwd, and past the budget kill a command this code could not
+        # parse. A refused root among the hits still names the finding.
         return ([], unresolved,
                 "operand scan charged no path; argv names %s" % unclaimed)
     return (hits, unresolved, None)

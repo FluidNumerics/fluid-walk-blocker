@@ -3744,3 +3744,19 @@ def test_a_walk_off_every_expensive_mount_is_still_nothing(
     write_proc(procfs, 4180, "grep", ["grep", "-rIn", "pat", "/var/tmp/x"],
                uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=9 * 3600)
     assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
+@pytest.mark.parametrize("operand", ["/", "/archive"])
+@pytest.mark.parametrize("age_s", [30, 9 * 3600])
+def test_an_unmodelled_leading_option_from_a_scoped_cwd_is_unparsed(
+        procfs, mounts_path, operand, age_s):
+    """The cwd fallback's scoped hit is a guess, not the walked root. If it
+    stood, a young walk would leave no record, and past the budget a command
+    this code could not parse would be killed under the cwd's name."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4190, "bfs",
+               ["bfs", "-Q", "z", operand, "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=age_s,
+               cwd=SCOPED_ROOT)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["unparsed_traversal"], findings
