@@ -2679,8 +2679,30 @@ def resolved_roots(profile, argv, cwd, stdin_is_tty=True):
             for raw in roots(profile, argv, base, stdin_is_tty)]
 
 
-def judge_root(path, mounts, policy, device_bound=False, depth=None):
+def containing_mount(path, mounts):
+    """The innermost expensive mount `path` sits at or below, or None.
+
+    `mounts` is longest-first (read_mounts()), so the first containing row is
+    the innermost one.
+    """
+    for row in mounts:
+        if depth_below(path, row[0]) is not None:
+            return row
+    return None
+
+
+def judge_root(path, mounts, policy, device_bound=False, depth=None,
+               honor_scope=True):
     """offending_mount(), minus the offences a bound makes impossible.
+
+    `honor_scope=False` asks Layer 2's question, not Layer 1's (ADR-0040). A
+    root at least `unscoped_depth` below an expensive mount point is scoped
+    work to the shim, which judges a command before it runs: that depth is a
+    prediction that the subtree is small. The reaper sees a process already
+    past its budget, which is evidence against the prediction, so for it such
+    a root is still a hit, with the reason `in_scoped_subtree`. That reason is
+    given only when no other applies, so every other hit keeps its reason,
+    and with the default the result is what it always was.
 
     The two reasons are not equally answerable. `descends_into` says the walk
     STARTS somewhere cheap and will cross onto an expensive mount, which is
@@ -2698,9 +2720,16 @@ def judge_root(path, mounts, policy, device_bound=False, depth=None):
     this repo makes.
     """
     hit = offending_mount(path, mounts, policy)
+    if hit and device_bound and hit[2] == "descends_into":
+        hit = None
+    if not hit and not honor_scope:
+        # The walk starts ON this mount, so a device bound does not help, as
+        # with at_or_near_root. Returned before the depth test below: the
+        # reaper consults no depth bound (test_layer2_agrees_with_layer1_...).
+        row = containing_mount(path, mounts)
+        if row is not None:
+            return (row[0], row[1], "in_scoped_subtree")
     if not hit:
-        return None
-    if device_bound and hit[2] == "descends_into":
         return None
     # The depth ceiling is per-mount, so it can only be applied once the
     # mounts are known -- which is here, and was the reason for moving it out

@@ -777,3 +777,37 @@ def test_the_table_reads_the_environment_only_in_from_env():
 
 def test_the_table_is_python_39_syntax():
     ast.parse(_source_tree(), feature_version=(3, 9))
+
+
+# ADR-0040: honor_scope=False is the reaper's question; the default is Layer 1's.
+
+def test_judge_root_honors_scope_by_default(mounts, policy):
+    assert R.judge_root("/scratch/someone/runs", mounts, policy) is None
+
+
+def test_judge_root_without_scope_names_the_innermost_mount(mounts, policy):
+    hit = R.judge_root("/scratch/someone/runs", mounts, policy,
+                       honor_scope=False)
+    assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
+
+
+def test_judge_root_without_scope_keeps_every_other_reason(mounts, policy):
+    for path in ("/scratch", "/scratch/someone", "/", "/home"):
+        assert (R.judge_root(path, mounts, policy, honor_scope=False)
+                == R.judge_root(path, mounts, policy)), path
+
+
+def test_judge_root_without_scope_ignores_a_cheap_root(mounts, policy):
+    assert R.judge_root("/var/tmp/x", mounts, policy,
+                        honor_scope=False) is None
+
+
+def test_a_device_bound_does_not_unscope_a_walk_that_starts_on_the_mount(
+        policy):
+    """`find /big/a/b -xdev` cannot reach a mount below it, but it still
+    enumerates /big/a/b, which is on /big."""
+    table = [("/big/a/b/sub", "wekafs"), ("/big", "wekafs")]
+    rows = [(m, fs) for m, fs in table]
+    hit = R.judge_root("/big/a/b", rows, policy, device_bound=True,
+                       honor_scope=False)
+    assert hit == ("/big", "wekafs", "in_scoped_subtree")

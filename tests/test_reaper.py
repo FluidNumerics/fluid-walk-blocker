@@ -3632,3 +3632,115 @@ def test_a_non_utf8_argv_root_matches_its_mount(tmp_path, procfs, shim_env,
     shim = run_shim(shim_env, ["find", "/mnt/\udcffc", "-name", "x"],
                     env={"WALK_BLOCKER_MOUNTS": str(mounts), "LC_ALL": locale})
     assert shim.returncode == R.EXIT_REFUSED, shim.stderr
+
+
+# --------------------------------------------------------------------------
+# ADR-0040: a scoped root is still a finding once the walk is past budget
+# --------------------------------------------------------------------------
+
+# Two components below /scratch: scoped work to the shim at unscoped_depth 2.
+SCOPED_ROOT = "/scratch/someone/runs"
+
+
+def test_the_fixture_root_is_scoped_work_to_the_shim(mounts_path):
+    """The premise of every test below: Layer 1 allows this root, so a
+    finding about it is Layer 2's alone."""
+    mounts = read_mounts(mounts_path)
+    assert R.judge_root(SCOPED_ROOT, mounts, POLICY) is None
+    assert R.check(["grep", "-rIn", "pat", SCOPED_ROOT], "/", mounts,
+                   POLICY) is None
+
+
+def test_a_scoped_walk_past_budget_with_a_parent_is_a_runaway(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["bash", "-c", "grep ..."], uid=UID_B,
+               ppid=1, state="S")
+    write_proc(procfs, 4130, "grep", ["grep", "-rlI", "pat", SCOPED_ROOT],
+               uid=UID_B, ppid=500, state="D", cpu_s=3600.0,
+               age_s=9 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    detail = findings[0].detail
+    assert detail["reason"] == "in_scoped_subtree"
+    assert (detail["root"], detail["mount"]) == (SCOPED_ROOT, "/scratch")
+    assert "runaway_traversal" not in reaper.NEVER_KILL
+
+
+def test_a_scoped_walk_past_budget_and_orphaned_is_an_orphan_traversal(
+        procfs, mounts_path):
+    write_proc(procfs, 4131, "find", ["find", SCOPED_ROOT, "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=0.2, age_s=2 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["orphan_traversal"], (
+        "a blocked orphan walk is load, not the orphan_idle leak")
+
+
+def test_a_young_scoped_walk_is_left_alone(procfs, mounts_path):
+    budget = reaper.TRAVERSAL_BUDGET_S
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4132, "grep", ["grep", "-rIn", "pat", SCOPED_ROOT],
+               uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=budget)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+    write_proc(procfs, 4132, "grep", ["grep", "-rIn", "pat", SCOPED_ROOT],
+               uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=budget + 1)
+    assert [f.verdict for f in reaper.classify(
+        scan(procfs), read_mounts(mounts_path))] == ["runaway_traversal"]
+
+
+def test_young_scoped_walks_are_not_a_fanout(procfs, mounts_path):
+    """Fanout has no budget, so counting scoped walks toward it would end
+    young, scoped work at once -- wider than ADR-0040 decided."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for i in range(reaper.FANOUT_N + 2):
+        write_proc(procfs, 4140 + i, "grep",
+                   ["grep", "-rIn", "pat", "%s/%d" % (SCOPED_ROOT, i)],
+                   uid=UID_B, ppid=500, state="D", cpu_s=1.0, age_s=30)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
+def test_scoped_walks_past_budget_are_runaways_not_a_fanout(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    n = reaper.FANOUT_N
+    for i in range(n):
+        write_proc(procfs, 4150 + i, "grep",
+                   ["grep", "-rIn", "pat", "%s/%d" % (SCOPED_ROOT, i)],
+                   uid=UID_B, ppid=500, state="D", cpu_s=10.0,
+                   age_s=2 * 3600)
+    verdicts = [f.verdict for f in reaper.classify(
+        scan(procfs), read_mounts(mounts_path))]
+    assert verdicts == ["runaway_traversal"] * n
+
+
+def test_a_refused_root_names_the_finding_ahead_of_a_scoped_one(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4160, "grep",
+               ["grep", "-rIn", "pat", SCOPED_ROOT, "/scratch"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=2 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    assert findings[0].detail["reason"] == "at_or_near_root"
+    assert findings[0].detail["root"] == "/scratch"
+
+
+def test_a_scoped_walk_still_counts_toward_fanout_through_a_refused_root(
+        procfs, mounts_path):
+    """scoped_only is all-or-nothing: one refused root makes the walk an
+    ordinary member of its parent's fanout group, as before ADR-0040."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for i in range(reaper.FANOUT_N):
+        write_proc(procfs, 4170 + i, "grep",
+                   ["grep", "-rIn", "pat", SCOPED_ROOT, "/scratch"],
+                   uid=UID_B, ppid=500, state="D", cpu_s=1.0, age_s=30)
+    verdicts = [f.verdict for f in reaper.classify(
+        scan(procfs), read_mounts(mounts_path))]
+    assert verdicts == ["fanout_traversal"]
+
+
+def test_a_walk_off_every_expensive_mount_is_still_nothing(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4180, "grep", ["grep", "-rIn", "pat", "/var/tmp/x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=9 * 3600)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []

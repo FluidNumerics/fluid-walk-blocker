@@ -199,6 +199,10 @@ BANNER = """\
 NEVER_KILL = frozenset((
     "orphan_idle", "opaque_traversal", "unparsed_traversal"))
 
+# judge_root()'s reason for a root the shim treats as scoped work, which the
+# reaper still names once the walk is past its budget (ADR-0040).
+SCOPED_REASON = "in_scoped_subtree"
+
 # How many CONSECUTIVE polls a process must be observed in D before the
 # opaque_traversal arm will name it (ADR-0020). One observation is a
 # snapshot, not evidence: on a node whose expensive filesystem blocks a
@@ -822,9 +826,17 @@ def traversal_roots(proc, mounts, policy=None):
         # /big names a filesystem the process provably never enters. A finding
         # that cannot survive being shown to the person whose work is in it is
         # not one this layer makes.
-        hit = R.judge_root(path, mounts, policy, device_bound)
+        #
+        # honor_scope=False (ADR-0040): a root deep enough to be scoped work
+        # for the shim is still a hit here, as `in_scoped_subtree`. classify()
+        # acts on that reason only past the budget, and never counts it toward
+        # fanout.
+        hit = R.judge_root(path, mounts, policy, device_bound,
+                           honor_scope=False)
         if hit:
             hits.append((path, hit[0], hit[1], hit[2]))
+    # A root the shim refuses names the finding ahead of a merely scoped one.
+    hits.sort(key=lambda h: h[3] == SCOPED_REASON)
     if not hits and unclaimed is not None:
         # The default root was cheap AND the scan never charged the absolute
         # path sitting in argv. Reported as a parse failure, because that is
@@ -924,8 +936,14 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
         # what made a self-renaming tool invisible to every arm below.
         known_tool = R.tool_from_argv(proc.argv, proc.comm) is not None
         hits, unresolved, root_error = traversal_roots(proc, mounts, policy)
-        on_expensive_mount = bool(hits)
         past_budget = proc.age_s is not None and proc.age_s > budget_s
+        # Scoped work to the shim, and a finding here only once it is past the
+        # budget (ADR-0040). Young, it is what it always was: no hit at all,
+        # so it neither counts toward fanout nor changes any arm below.
+        scoped_only = bool(hits) and all(h[3] == SCOPED_REASON for h in hits)
+        if scoped_only and not past_budget:
+            hits = []
+        on_expensive_mount = bool(hits)
         orphaned = proc.ppid == 1
 
         detail = {"root": hits[0][0] if hits else None,
@@ -953,7 +971,11 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
             continue
 
         if known_tool and on_expensive_mount:
-            traversals.append(proc)
+            if not scoped_only:
+                # A scoped walk past budget is judged on its own below and is
+                # not a member of anyone's fanout group: fanout has no budget,
+                # and ADR-0040 adds scoped walks only past one.
+                traversals.append(proc)
             if not past_budget:
                 # The same budget for both arms (ADR-0028). A reparented walk
                 # is not proof that nobody wants it: `nohup`, `setsid`, a
