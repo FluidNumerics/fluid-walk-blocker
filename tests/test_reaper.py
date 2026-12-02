@@ -3760,3 +3760,70 @@ def test_an_unmodelled_leading_option_from_a_scoped_cwd_is_unparsed(
                cwd=SCOPED_ROOT)
     findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
     assert [f.verdict for f in findings] == ["unparsed_traversal"], findings
+
+
+# A tmpfs and a squashfuse image mounted deep under /scratch: both cheap.
+NESTED_CHEAP_MOUNTS = BASE_MOUNTS + (
+    "tmpfs /scratch/someone/ramdisk tmpfs rw,nosuid,nodev 0 0\n"
+    "squashfuse /scratch/someone/image fuse.squashfuse ro,nosuid,nodev 0 0\n")
+
+
+@pytest.fixture
+def nested_mounts_path(tmp_path):
+    path = tmp_path / "nested-mounts"
+    path.write_text(NESTED_CHEAP_MOUNTS)
+    return str(path)
+
+
+def test_the_nested_mounts_are_cheap(nested_mounts_path):
+    """The premise of the tests below: the stamped policy reads both nested
+    rows as cheap, so neither is in read_mounts()'s expensive list."""
+    points = [row[0] for row in read_mounts(nested_mounts_path)]
+    cheap = R.read_cheap_mounts(nested_mounts_path, POLICY)
+    for point in ("/scratch/someone/ramdisk", "/scratch/someone/image"):
+        assert point not in points
+        assert point in cheap
+
+
+@pytest.mark.parametrize("root", ["/scratch/someone/ramdisk",
+                                  "/scratch/someone/image/x"])
+def test_a_walk_on_a_cheap_mount_nested_in_a_scoped_subtree_is_nothing(
+        procfs, nested_mounts_path, root):
+    """ADR-0040 names the innermost EXPENSIVE mount; a root on a cheap mount
+    nested inside it is on the cheap filesystem, so it is no hit at all."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4200, "find", ["find", root, "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=99999)
+    findings = reaper.classify(
+        scan(procfs), read_mounts(nested_mounts_path),
+        cheap_mounts=R.read_cheap_mounts(nested_mounts_path, POLICY))
+    assert findings == [], findings
+
+
+def test_a_sibling_of_a_nested_cheap_mount_is_still_scoped(
+        procfs, nested_mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4201, "find",
+               ["find", "/scratch/someone/other", "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=99999)
+    findings = reaper.classify(
+        scan(procfs), read_mounts(nested_mounts_path),
+        cheap_mounts=R.read_cheap_mounts(nested_mounts_path, POLICY))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    assert findings[0].detail["reason"] == "in_scoped_subtree"
+
+
+def test_run_reads_the_cheap_mounts_from_the_mount_table(
+        tmp_path, procfs, nested_mounts_path):
+    """run() is what passes the cheap rows to classify(); without them the
+    tmpfs walk below is a runaway on /scratch."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4202, "find",
+               ["find", "/scratch/someone/ramdisk", "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=99999)
+    args = _report_args(tmp_path, cg, procfs, nested_mounts_path)
+    reaper.run(args, sleep=lambda _s: None)
+    audit = str(tmp_path / "audit.jsonl")
+    assert not os.path.exists(audit) or _read_audit(audit) == []

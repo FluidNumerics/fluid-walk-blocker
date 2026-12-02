@@ -1165,23 +1165,53 @@ def read_mounts(path, policy):
     """
     found = []
     try:
-        with open(path, "rb") as fh:
-            for raw in fh:
-                parts = _mount_fields(os.fsdecode(raw))
-                if len(parts) < 4:
-                    continue
-                # /proc/mounts octal-escapes spaces and tabs in the mountpoint.
-                mnt = parts[1].replace("\\040", " ").replace("\\011", "\t")
-                mnt = mnt.rstrip("/") or "/"
-                entry = (parts[0], mnt, parts[2], parts[3])
-                if classify_mount(entry, policy) == "expensive":
-                    found.append((mnt, parts[2], parts[0], parts[3]))
+        for entry in _mount_entries(path):
+            if classify_mount(entry, policy) == "expensive":
+                found.append((entry[1], entry[2], entry[0], entry[3]))
     except OSError:
         # A cost guard must not wedge the caller. No mount table means no
         # opinion, which means allow.
         return []
     found.sort(key=lambda row: len(row[0]), reverse=True)
     return found
+
+
+def read_cheap_mounts(path, policy):
+    """The CHEAP mount points of a mount table, longest first.
+
+    The reaper's alone, for judge_root(honor_scope=False) (ADR-0040): a root
+    on a tmpfs or squashfuse mounted deep under an expensive mount is on the
+    cheap filesystem, not in a scoped subtree of the expensive one. The shim
+    and the agent hook never read this, so their verdicts are unchanged.
+
+    An unreadable table gives [], which is what read_mounts() gives too.
+    """
+    found = []
+    try:
+        for entry in _mount_entries(path):
+            if classify_mount(entry, policy) != "expensive":
+                found.append(entry[1])
+    except OSError:
+        return []
+    found.sort(key=len, reverse=True)
+    return found
+
+
+def _mount_entries(path):
+    """Each row of a mount table as `(source, mountpoint, fstype, options)`.
+
+    Raises OSError when the table cannot be read; the callers decide what
+    that means.
+    """
+    with open(path, "rb") as fh:
+        for raw in fh:
+            parts = _mount_fields(os.fsdecode(raw))
+            if len(parts) < 4:
+                continue
+            # /proc/mounts octal-escapes spaces and tabs in the mountpoint.
+            mnt = parts[1].replace("\\040", " ").replace("\\011", "\t")
+            mnt = mnt.rstrip("/") or "/"
+            yield (parts[0], mnt, parts[2], parts[3])
 
 
 def depth_below(path, mount):
@@ -2692,7 +2722,7 @@ def containing_mount(path, mounts):
 
 
 def judge_root(path, mounts, policy, device_bound=False, depth=None,
-               honor_scope=True):
+               honor_scope=True, cheap=()):
     """offending_mount(), minus the offences a bound makes impossible.
 
     `honor_scope=False` asks Layer 2's question, not Layer 1's (ADR-0040). A
@@ -2703,6 +2733,12 @@ def judge_root(path, mounts, policy, device_bound=False, depth=None,
     a root is still a hit, with the reason `in_scoped_subtree`. That reason is
     given only when no other applies, so every other hit keeps its reason,
     and with the default the result is what it always was.
+
+    The hit names the innermost EXPENSIVE mount containing the root. `cheap`
+    is the cheap mount points (read_cheap_mounts()), read only on this path:
+    a root on a cheap mount nested inside that expensive one, such as a tmpfs
+    under /scratch, is on the cheap filesystem and is no hit. Mount points,
+    not stat(): stat() on the root can block on the slow filesystem.
 
     The two reasons are not equally answerable. `descends_into` says the walk
     STARTS somewhere cheap and will cross onto an expensive mount, which is
@@ -2727,7 +2763,9 @@ def judge_root(path, mounts, policy, device_bound=False, depth=None,
         # with at_or_near_root. Returned before the depth test below: the
         # reaper consults no depth bound (test_layer2_agrees_with_layer1_...).
         row = containing_mount(path, mounts)
-        if row is not None:
+        if row is not None and not any(
+                len(point) > len(row[0]) and depth_below(path, point) is not None
+                for point in cheap):
             return (row[0], row[1], "in_scoped_subtree")
     if not hit:
         return None

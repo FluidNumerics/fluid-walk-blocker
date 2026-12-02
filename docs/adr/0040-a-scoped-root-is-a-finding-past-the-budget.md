@@ -52,9 +52,13 @@ The alternatives on the table:
 
 The reaper judges a root with `judge_root(..., honor_scope=False)`. When no
 other reason applies and the root lies inside an expensive mount, the hit is
-that innermost mount with the reason `in_scoped_subtree`. Every hit the shim
-makes keeps its own reason, and Layer 1 keeps the default, so the shim and the
-agent hook are unchanged.
+the innermost expensive mount containing it, with the reason
+`in_scoped_subtree`. A root on a cheap mount nested inside that expensive
+mount, such as a tmpfs or a squashfuse image under it, is on the cheap
+filesystem and is no hit: the reaper reads the cheap mount points from the
+same mount table for this, by mount point and never by `stat()` on the root.
+Every hit the shim makes keeps its own reason, and Layer 1 keeps the default,
+so the shim and the agent hook are unchanged.
 
 `classify()` treats a process whose every hit is `in_scoped_subtree` as having
 no hit while it is within the budget, and as a known tool on an expensive
@@ -83,9 +87,12 @@ mount once it is past it: `runaway_traversal` with its parent alive,
   `test_young_scoped_walks_are_not_a_fanout`,
   `test_scoped_walks_past_budget_are_runaways_not_a_fanout`,
   `test_a_refused_root_names_the_finding_ahead_of_a_scoped_one`,
-  `test_a_scoped_walk_still_counts_toward_fanout_through_a_refused_root`, and
-  in the rule table `test_judge_root_honors_scope_by_default` and
-  `test_judge_root_without_scope_keeps_every_other_reason`.
+  `test_a_scoped_walk_still_counts_toward_fanout_through_a_refused_root`,
+  `test_a_walk_on_a_cheap_mount_nested_in_a_scoped_subtree_is_nothing`,
+  `test_run_reads_the_cheap_mounts_from_the_mount_table`, and in the rule
+  table `test_judge_root_honors_scope_by_default`,
+  `test_judge_root_without_scope_keeps_every_other_reason` and
+  `test_judge_root_without_scope_skips_a_root_on_a_nested_cheap_mount`.
 
 ## Re-measure when
 

@@ -728,7 +728,7 @@ def effective_parent(proc, procs):
 # Classification
 # --------------------------------------------------------------------------
 
-def traversal_roots(proc, mounts, policy=None):
+def traversal_roots(proc, mounts, policy=None, cheap_mounts=()):
     """(roots_on_expensive_mount, unresolved, error) for a process's argv.
 
     unresolved is True when the tool's root is relative and this process's cwd
@@ -742,6 +742,8 @@ def traversal_roots(proc, mounts, policy=None):
     answer a question it did not manage to ask.
 
     `policy` defaults to the compiled site policy; the suite passes its own.
+    `cheap_mounts` is R.read_cheap_mounts()'s output: a root on a cheap mount
+    nested inside an expensive one is not in that mount's scoped subtree.
     """
     policy = POLICY if policy is None else policy
     # argv[0], not comm. See R.tool_from_argv(): comm is 15 bytes the process
@@ -832,7 +834,7 @@ def traversal_roots(proc, mounts, policy=None):
         # acts on that reason only past the budget, and never counts it toward
         # fanout.
         hit = R.judge_root(path, mounts, policy, device_bound,
-                           honor_scope=False)
+                           honor_scope=False, cheap=cheap_mounts)
         if hit:
             hits.append((path, hit[0], hit[1], hit[2]))
     # A root the shim refuses names the finding ahead of a merely scoped one.
@@ -913,7 +915,7 @@ class Finding(object):
 
 
 def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
-             d_streak=None):
+             d_streak=None, cheap_mounts=()):
     """Findings for one poll, over every process handed in.
 
     Every process, not a subset: PSI no longer narrows the candidate list
@@ -927,6 +929,8 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
     opaque_traversal findings at all, which is the honest answer: one
     observation is not evidence of anything, and the known-tool arms do not
     need it.
+
+    `cheap_mounts` is passed through to traversal_roots() (ADR-0040).
     """
     budget_s = TRAVERSAL_BUDGET_S if budget_s is None else budget_s
     fanout_n = FANOUT_N if fanout_n is None else fanout_n
@@ -940,7 +944,8 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
         # From argv, with comm as the fallback -- keying this on comm alone is
         # what made a self-renaming tool invisible to every arm below.
         known_tool = R.tool_from_argv(proc.argv, proc.comm) is not None
-        hits, unresolved, root_error = traversal_roots(proc, mounts, policy)
+        hits, unresolved, root_error = traversal_roots(
+            proc, mounts, policy, cheap_mounts)
         past_budget = proc.age_s is not None and proc.age_s > budget_s
         # Scoped work to the shim, and a finding here only once it is past the
         # budget (ADR-0040). Young, it is what it always was: no hit at all,
@@ -1702,6 +1707,7 @@ def run(args, out=sys.stdout, err=sys.stderr, sleep=time.sleep, killer=os.kill,
     # below -- and `stalling` now says only whether the slice agreed
     # (ADR-0009).
     mounts = R.read_mounts(args.mounts, POLICY)
+    cheap_mounts = R.read_cheap_mounts(args.mounts, POLICY)
     all_procs = scan_procs(args.proc_root)
     if not all_procs:
         # The same shape as the no-user-slice check above, for the input that
@@ -1746,7 +1752,8 @@ def run(args, out=sys.stdout, err=sys.stderr, sleep=time.sleep, killer=os.kill,
     state["d_streak"] = d_streak
 
     findings = classify(all_procs, mounts, budget_s=args.budget,
-                        fanout_n=args.fanout, d_streak=d_streak)
+                        fanout_n=args.fanout, d_streak=d_streak,
+                        cheap_mounts=cheap_mounts)
     new = latch(state, findings)
     new_keys = set(_finding_key(f) for f in new)
 

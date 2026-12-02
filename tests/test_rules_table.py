@@ -811,3 +811,46 @@ def test_a_device_bound_does_not_unscope_a_walk_that_starts_on_the_mount(
     hit = R.judge_root("/big/a/b", rows, policy, device_bound=True,
                        honor_scope=False)
     assert hit == ("/big", "wekafs", "in_scoped_subtree")
+
+
+# A cheap mount nested inside an expensive one (ADR-0040, judge_root(cheap=)).
+NESTED = ["/scratch/u/ramdisk"]
+
+
+def test_judge_root_without_scope_skips_a_root_on_a_nested_cheap_mount(
+        mounts, policy):
+    for path in ("/scratch/u/ramdisk", "/scratch/u/ramdisk/x"):
+        assert R.judge_root(path, mounts, policy, honor_scope=False,
+                            cheap=NESTED) is None, path
+
+
+def test_judge_root_without_scope_keeps_a_sibling_of_a_nested_cheap_mount(
+        mounts, policy):
+    hit = R.judge_root("/scratch/u/other", mounts, policy, honor_scope=False,
+                       cheap=NESTED)
+    assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
+
+
+def test_a_cheap_mount_above_the_expensive_one_keeps_the_hit(mounts, policy):
+    """A cheap `/` contains every path; it is not nested inside /scratch."""
+    hit = R.judge_root("/scratch/u/other", mounts, policy, honor_scope=False,
+                       cheap=["/", "/run"])
+    assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
+
+
+def test_cheap_mounts_leave_the_default_verdict_alone(mounts, policy):
+    for path in ("/scratch/u/ramdisk", "/scratch/u/ramdisk/x", "/scratch",
+                 "/scratch/u", "/"):
+        assert (R.judge_root(path, mounts, policy, cheap=NESTED)
+                == R.judge_root(path, mounts, policy)), path
+
+
+def test_read_cheap_mounts_returns_the_cheap_points_longest_first(
+        tmp_path, policy):
+    table = tmp_path / "mounts"
+    table.write_text("/dev/sda1 / ext4 rw 0 0\n"
+                     "fast /scratch wekafs rw 0 0\n"
+                     "tmpfs /scratch/u/ramdisk tmpfs rw 0 0\n")
+    assert R.read_cheap_mounts(str(table), policy) == [
+        "/scratch/u/ramdisk", "/"]
+    assert R.read_cheap_mounts(str(tmp_path / "missing"), policy) == []
