@@ -18,8 +18,9 @@ same invocation and it is allowed:
   allowance that applied; it is per mount, and a site may have measured a
   deeper one for a smaller filesystem — see the site page);
 - a root at least `[filesystems].unscoped_depth` components below the
-  mount point, which may be walked unbounded because the subtree is already
-  scoped;
+  mount point, which the shim lets start unbounded because the subtree is
+  already scoped; past `[reaper].traversal_budget_s` the reaper names it,
+  and under `--kill` ends it (ADR-0040);
 - a device bound (`-xdev`, `--one-file-system`, `tree -x`, `du -x`) when the
   walk starts on a cheap mount and would only descend into the expensive
   one;
