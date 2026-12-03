@@ -113,7 +113,7 @@
           "minimum": 0,
           "maximum": 16,
           "default": 2,
-          "description": "A root at this level or deeper on an expensive mount will walk unbounded; fewer components than this will be blocked on this node. A bounded walk is a different claim and is governed by the depth ceiling instead (ADR-0007)."
+          "description": "A root at this level or deeper on an expensive mount is allowed to start unbounded, and is still held to [reaper].traversal_budget_s (ADR-0040); fewer components than this will be blocked on this node. A bounded walk is a different claim and is governed by the depth ceiling instead (ADR-0007)."
         },
         "depth_allowance_max": {
           "type": "integer",
@@ -583,7 +583,7 @@
           "type": "integer",
           "minimum": 60,
           "default": 900,
-          "description": "How long a traversal may have been running before it is a finding. Age is one of the process-table facts; it is never inferred from PSI."
+          "description": "How long a traversal may have been running before it is a finding. Age is one of the process-table facts; it is never inferred from PSI. It applies to a root at or past [filesystems].unscoped_depth too (ADR-0040)."
         },
         "fanout_n": {
           "type": "integer",
