@@ -10,7 +10,8 @@ an expensive filesystem. Pick the first of these that answers the question.
 
 1. **Narrow the root.** Start from the directory the answer is in. A root at
    least 2 components below the mount point is scoped work and is never
-   refused.
+   refused, but the reaper names it once it runs past 900 seconds; a longer
+   walk belongs in `walk-job`.
 2. **Bound the depth.** `find PATH -maxdepth 2 ...`, `rg --max-depth 2
    PATTERN PATH`, `du -d 2 PATH`, `tree -L 2 PATH`. Some mounts allow more;
    see the list below.

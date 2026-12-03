@@ -327,3 +327,13 @@ def test_the_orphan_reason_carries_the_budget(page):
     assert "longer than that, counted from its own start" in orphan[0], orphan[0]
     assert "after the process that started it had gone" not in orphan[0], orphan[0]
     assert "no time" not in reasons and "however young" not in reasons, reasons
+
+
+def test_the_page_says_an_allowed_scoped_walk_still_has_the_budget(page):
+    """ADR-0040: the reaper names a scoped root past the budget, so the page
+    that tells people a deep root may be walked unbounded must also say the
+    time limit still applies, and that such a walk is not part of a fanout."""
+    flat = " ".join(page.split())
+    assert "may be walked unbounded, for up to" in flat, flat
+    assert "Allowed to start is not allowed to run without limit" in flat
+    assert "Such a walk is never counted toward the third." in flat

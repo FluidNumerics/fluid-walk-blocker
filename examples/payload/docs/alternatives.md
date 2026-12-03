@@ -18,8 +18,9 @@ same invocation and it is allowed:
   allowance that applied; it is per mount, and a site may have measured a
   deeper one for a smaller filesystem — see the site page);
 - a root at least `[filesystems].unscoped_depth` components below the
-  mount point, which may be walked unbounded because the subtree is already
-  scoped;
+  mount point, which the shim lets start unbounded because the subtree is
+  already scoped; past `[reaper].traversal_budget_s` the reaper names it,
+  and under `--kill` ends it (ADR-0040);
 - a device bound (`-xdev`, `--one-file-system`, `tree -x`, `du -x`) when the
   walk starts on a cheap mount and would only descend into the expensive
   one;
@@ -155,8 +156,8 @@ the mount's own `maxdepth` where the site measured one.
 ## Shapes Layer 2 has seen
 
 The reaper reads the whole process table every poll and names what the shim
-could not stop. These are the shapes its trails have carried, so that a new
-one is recognised for what it is:
+could not stop. These are the shapes its trails have carried, and one it
+could only count, so that a new one is recognized for what it is:
 
 - **`ssh host 'find A B -name … | head'`** — the founding incident: two
   roots, a reader that never received its lines, orphaned on teardown,
@@ -181,6 +182,13 @@ one is recognised for what it is:
   linked, and one whose `comm` reads as a version string, which is why the
   reaper keys tool identity on `argv[0]`, never on `comm`. Verdict
   `orphan_traversal` when its parent had gone.
+- **`bash -c "cd …; grep -rlI PATTERN <mount>/a/b"`** — a recursive
+  search from a root deep enough to be scoped work, so the shim allowed it.
+  It stayed in D state for hours from a session whose client had gone, and
+  the reaper could only count its D streak. Since ADR-0040 the reaper names
+  it once it passes the budget, with reason `in_scoped_subtree`:
+  `runaway_traversal` with its parent alive, `orphan_traversal` once its
+  parent has gone.
 - **`find <mount> … -maxdepth 6`** — bounded-looking, over the allowance,
   three days in D state before anyone looked.
 - **`uvx rg …`** — a tool fetched and run from a cache directory, outside

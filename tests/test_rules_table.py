@@ -777,3 +777,112 @@ def test_the_table_reads_the_environment_only_in_from_env():
 
 def test_the_table_is_python_39_syntax():
     ast.parse(_source_tree(), feature_version=(3, 9))
+
+
+# ADR-0040: honor_scope=False is the reaper's question; the default is Layer 1's.
+
+def test_judge_root_honors_scope_by_default(mounts, policy):
+    assert R.judge_root("/scratch/someone/runs", mounts, policy) is None
+
+
+def test_judge_root_without_scope_names_the_innermost_mount(mounts, policy):
+    hit = R.judge_root("/scratch/someone/runs", mounts, policy,
+                       honor_scope=False)
+    assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
+
+
+def test_judge_root_without_scope_names_the_innermost_of_nested_mounts(
+        tmp_path, policy):
+    table = tmp_path / "mounts"
+    table.write_text("fast /big wekafs rw 0 0\n"
+                     "fast /big/proj wekafs rw 0 0\n")
+    nested = R.read_mounts(str(table), policy)
+    hit = R.judge_root("/big/proj/a/b", nested, policy, honor_scope=False)
+    assert hit == ("/big/proj", "wekafs", "in_scoped_subtree")
+
+
+def test_judge_root_without_scope_keeps_every_other_reason(mounts, policy):
+    for path in ("/scratch", "/scratch/someone", "/", "/home"):
+        assert (R.judge_root(path, mounts, policy, honor_scope=False)
+                == R.judge_root(path, mounts, policy)), path
+
+
+def test_judge_root_without_scope_ignores_a_cheap_root(mounts, policy):
+    assert R.judge_root("/var/tmp/x", mounts, policy,
+                        honor_scope=False) is None
+
+
+def test_a_device_bound_does_not_unscope_a_walk_that_starts_on_the_mount(
+        policy):
+    """`find /big/a/b -xdev` cannot reach a mount below it, but it still
+    enumerates /big/a/b, which is on /big."""
+    table = [("/big/a/b/sub", "wekafs"), ("/big", "wekafs")]
+    rows = [(m, fs) for m, fs in table]
+    hit = R.judge_root("/big/a/b", rows, policy, device_bound=True,
+                       honor_scope=False)
+    assert hit == ("/big", "wekafs", "in_scoped_subtree")
+
+
+# A cheap mount nested inside an expensive one (ADR-0040, judge_root(cheap=)).
+NESTED = ["/scratch/u/ramdisk"]
+
+
+def test_judge_root_without_scope_skips_a_root_on_a_nested_cheap_mount(
+        mounts, policy):
+    for path in ("/scratch/u/ramdisk", "/scratch/u/ramdisk/x"):
+        assert R.judge_root(path, mounts, policy, honor_scope=False,
+                            cheap=NESTED) is None, path
+
+
+def test_judge_root_without_scope_keeps_a_sibling_of_a_nested_cheap_mount(
+        mounts, policy):
+    hit = R.judge_root("/scratch/u/other", mounts, policy, honor_scope=False,
+                       cheap=NESTED)
+    assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
+
+
+def test_a_cheap_mount_above_the_expensive_one_keeps_the_hit(mounts, policy):
+    """A cheap `/` contains every path; it is not nested inside /scratch."""
+    hit = R.judge_root("/scratch/u/other", mounts, policy, honor_scope=False,
+                       cheap=["/", "/run"])
+    assert hit == ("/scratch", "wekafs", "in_scoped_subtree")
+
+
+def test_cheap_mounts_leave_the_default_verdict_alone(mounts, policy):
+    for path in ("/scratch/u/ramdisk", "/scratch/u/ramdisk/x", "/scratch",
+                 "/scratch/u", "/"):
+        assert (R.judge_root(path, mounts, policy, cheap=NESTED)
+                == R.judge_root(path, mounts, policy)), path
+
+
+def test_read_cheap_mounts_returns_the_cheap_points_longest_first(
+        tmp_path, policy):
+    table = tmp_path / "mounts"
+    table.write_text("/dev/sda1 / ext4 rw 0 0\n"
+                     "fast /scratch wekafs rw 0 0\n"
+                     "tmpfs /scratch/u/ramdisk tmpfs rw 0 0\n")
+    assert R.read_cheap_mounts(str(table), policy) == [
+        "/scratch/u/ramdisk", "/"]
+    assert R.read_cheap_mounts(str(tmp_path / "missing"), policy) == []
+
+
+# A cheap mount stacked over an expensive one at the same point: the last row
+# in the table decides (ADR-0040).
+@pytest.mark.parametrize("rows, hit", [
+    (["fast /scratch wekafs rw 0 0", "tmpfs /scratch tmpfs rw 0 0"], None),
+    (["tmpfs /scratch tmpfs rw 0 0", "fast /scratch wekafs rw 0 0"],
+     ("/scratch", "wekafs", "in_scoped_subtree")),
+    (["srv:/scratch /scratch nfs4 rw 0 0", "auto /scratch autofs rw 0 0"],
+     None),
+    (["auto /scratch autofs rw 0 0", "srv:/scratch /scratch nfs4 rw 0 0"],
+     ("/scratch", "nfs4", "in_scoped_subtree")),
+])
+def test_the_last_row_at_a_mount_point_decides_its_class(
+        tmp_path, policy, rows, hit):
+    table = tmp_path / "mounts"
+    table.write_text("".join(row + "\n" for row in
+                             ["/dev/sda1 / ext4 rw 0 0"] + rows))
+    mounts = R.read_mounts(str(table), policy)
+    cheap = R.read_cheap_mounts(str(table), policy)
+    assert R.judge_root("/scratch/a/b/c", mounts, policy, honor_scope=False,
+                        cheap=cheap) == hit

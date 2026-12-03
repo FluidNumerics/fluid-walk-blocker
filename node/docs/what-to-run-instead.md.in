@@ -17,7 +17,8 @@ one line on stdout, and exits 77. The walk would have visited every inode
 below its root on a guarded mount. A walk bounded within the mount's depth
 allowance, or one whose root sits at least @@UNSCOPED_DEPTH@@ directory
 components below the mount point, is allowed and always was. The refusal
-prints the depth that applied.
+prints the depth that applied. Allowed to start is not allowed to run without
+limit: the reaper's time limit below applies to an allowed walk as well.
 
 **A kill** can come only from the reaper, and only when it runs with
 `--kill`, a site's choice. Otherwise it reports: it records what it
@@ -31,6 +32,10 @@ about a traversal tool walking a guarded mount:
   that started it had gone, for example an ssh session that closed without
   taking its command with it;
 - @@FANOUT_N@@ or more such walks were running at once under one parent.
+
+The first two include a walk the guard allowed because its root was deep
+enough, once it runs past the same @@TRAVERSAL_BUDGET@@ seconds. Such a walk
+is never counted toward the third.
 
 It never kills a command it could not parse, a tool it does not model (even
 one stuck in I/O), or an idle orphan. It only reports those.
@@ -125,7 +130,8 @@ the walk, so `du -d 1 DIR` costs exactly what `du -sh DIR` costs.
     walk-job -- find DIR -name 'PATTERN'     # when the bound does not answer it
 
 Start from the deepest directory you can name: a root at least
-@@UNSCOPED_DEPTH@@ components below the mount point may be walked unbounded.
+@@UNSCOPED_DEPTH@@ components below the mount point may be walked unbounded,
+for up to @@TRAVERSAL_BUDGET@@ seconds.
 
 ### Which files under this dataset match?
 

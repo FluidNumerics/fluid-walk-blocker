@@ -199,6 +199,10 @@ BANNER = """\
 NEVER_KILL = frozenset((
     "orphan_idle", "opaque_traversal", "unparsed_traversal"))
 
+# judge_root()'s reason for a root the shim treats as scoped work, which the
+# reaper still names once the walk is past its budget (ADR-0040).
+SCOPED_REASON = "in_scoped_subtree"
+
 # How many CONSECUTIVE polls a process must be observed in D before the
 # opaque_traversal arm will name it (ADR-0020). One observation is a
 # snapshot, not evidence: on a node whose expensive filesystem blocks a
@@ -724,7 +728,7 @@ def effective_parent(proc, procs):
 # Classification
 # --------------------------------------------------------------------------
 
-def traversal_roots(proc, mounts, policy=None):
+def traversal_roots(proc, mounts, policy=None, cheap_mounts=()):
     """(roots_on_expensive_mount, unresolved, error) for a process's argv.
 
     unresolved is True when the tool's root is relative and this process's cwd
@@ -738,6 +742,8 @@ def traversal_roots(proc, mounts, policy=None):
     answer a question it did not manage to ask.
 
     `policy` defaults to the compiled site policy; the suite passes its own.
+    `cheap_mounts` is R.read_cheap_mounts()'s output: a root on a cheap mount
+    nested inside an expensive one is not in that mount's scoped subtree.
     """
     policy = POLICY if policy is None else policy
     # argv[0], not comm. See R.tool_from_argv(): comm is 15 bytes the process
@@ -789,10 +795,11 @@ def traversal_roots(proc, mounts, policy=None):
         # scan that charged nothing fell back to the default root, which is
         # right for `find -name foo` and wrong for a leading option this table
         # does not model, and an absolute path left over in argv is what tells
-        # those apart. It must not SUPPRESS the fallback's hits -- Layer 1
-        # judges that same cwd, and the two agreeing is an invariant with a
-        # test on it. So it only speaks up when the fallback found nothing,
-        # which is exactly the case that would otherwise be silence.
+        # those apart. It must not SUPPRESS a hit the shim would refuse --
+        # Layer 1 judges that same cwd, and the two agreeing is an invariant
+        # with a test on it. So it speaks up when the fallback found nothing,
+        # or found only `in_scoped_subtree` hits (ADR-0040): the cwd is merely
+        # deep, and the absolute path left in argv may be the walk's real root.
         unclaimed = R.unclaimed_absolute_root(profile, proc.argv)
         # Inside the same try: this is another argv scan, and the third state
         # exists so a parser failure is reported rather than returned as a
@@ -822,15 +829,28 @@ def traversal_roots(proc, mounts, policy=None):
         # /big names a filesystem the process provably never enters. A finding
         # that cannot survive being shown to the person whose work is in it is
         # not one this layer makes.
-        hit = R.judge_root(path, mounts, policy, device_bound)
+        #
+        # honor_scope=False (ADR-0040): a root deep enough to be scoped work
+        # for the shim is still a hit here, as `in_scoped_subtree`. classify()
+        # acts on that reason only past the budget, and never counts it toward
+        # fanout.
+        hit = R.judge_root(path, mounts, policy, device_bound,
+                           honor_scope=False, cheap=cheap_mounts)
         if hit:
             hits.append((path, hit[0], hit[1], hit[2]))
-    if not hits and unclaimed is not None:
+    # A root the shim refuses names the finding ahead of a merely scoped one.
+    hits.sort(key=lambda h: h[3] == SCOPED_REASON)
+    if unclaimed is not None and all(h[3] == SCOPED_REASON for h in hits):
         # The default root was cheap AND the scan never charged the absolute
         # path sitting in argv. Reported as a parse failure, because that is
         # what it is: `bfs -S dfs / -name x` from a cheap cwd walks the whole
         # filesystem and this code cannot see it. Silence here is the clean
         # bill of health this function must never give.
+        #
+        # A scoped cwd counts as cheap here (ADR-0040). Its hit is the
+        # fallback's guess, not the walked root: letting it stand would name
+        # the cwd, and past the budget kill a command this code could not
+        # parse. A refused root among the hits still names the finding.
         return ([], unresolved,
                 "operand scan charged no path; argv names %s" % unclaimed)
     return (hits, unresolved, None)
@@ -896,7 +916,7 @@ class Finding(object):
 
 
 def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
-             d_streak=None):
+             d_streak=None, cheap_mounts=()):
     """Findings for one poll, over every process handed in.
 
     Every process, not a subset: PSI no longer narrows the candidate list
@@ -910,6 +930,8 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
     opaque_traversal findings at all, which is the honest answer: one
     observation is not evidence of anything, and the known-tool arms do not
     need it.
+
+    `cheap_mounts` is passed through to traversal_roots() (ADR-0040).
     """
     budget_s = TRAVERSAL_BUDGET_S if budget_s is None else budget_s
     fanout_n = FANOUT_N if fanout_n is None else fanout_n
@@ -923,9 +945,16 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
         # From argv, with comm as the fallback -- keying this on comm alone is
         # what made a self-renaming tool invisible to every arm below.
         known_tool = R.tool_from_argv(proc.argv, proc.comm) is not None
-        hits, unresolved, root_error = traversal_roots(proc, mounts, policy)
-        on_expensive_mount = bool(hits)
+        hits, unresolved, root_error = traversal_roots(
+            proc, mounts, policy, cheap_mounts)
         past_budget = proc.age_s is not None and proc.age_s > budget_s
+        # Scoped work to the shim, and a finding here only once it is past the
+        # budget (ADR-0040). Young, it is what it always was: no hit at all,
+        # so it neither counts toward fanout nor changes any arm below.
+        scoped_only = bool(hits) and all(h[3] == SCOPED_REASON for h in hits)
+        if scoped_only and not past_budget:
+            hits = []
+        on_expensive_mount = bool(hits)
         orphaned = proc.ppid == 1
 
         detail = {"root": hits[0][0] if hits else None,
@@ -953,7 +982,11 @@ def classify(procs, mounts, budget_s=None, fanout_n=None, policy=None,
             continue
 
         if known_tool and on_expensive_mount:
-            traversals.append(proc)
+            if not scoped_only:
+                # A scoped walk past budget is judged on its own below and is
+                # not a member of anyone's fanout group: fanout has no budget,
+                # and ADR-0040 adds scoped walks only past one.
+                traversals.append(proc)
             if not past_budget:
                 # The same budget for both arms (ADR-0028). A reparented walk
                 # is not proof that nobody wants it: `nohup`, `setsid`, a
@@ -1675,6 +1708,7 @@ def run(args, out=sys.stdout, err=sys.stderr, sleep=time.sleep, killer=os.kill,
     # below -- and `stalling` now says only whether the slice agreed
     # (ADR-0009).
     mounts = R.read_mounts(args.mounts, POLICY)
+    cheap_mounts = R.read_cheap_mounts(args.mounts, POLICY)
     all_procs = scan_procs(args.proc_root)
     if not all_procs:
         # The same shape as the no-user-slice check above, for the input that
@@ -1719,7 +1753,8 @@ def run(args, out=sys.stdout, err=sys.stderr, sleep=time.sleep, killer=os.kill,
     state["d_streak"] = d_streak
 
     findings = classify(all_procs, mounts, budget_s=args.budget,
-                        fanout_n=args.fanout, d_streak=d_streak)
+                        fanout_n=args.fanout, d_streak=d_streak,
+                        cheap_mounts=cheap_mounts)
     new = latch(state, findings)
     new_keys = set(_finding_key(f) for f in new)
 

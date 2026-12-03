@@ -75,6 +75,7 @@ the ADR it bears on.
 | 0037 The reaper's action is a required site value with no default | n/a: structural |
 | 0038 A disabled shell's hook counts toward the injection marker when its file proves it ours | n/a: structural |
 | 0039 A login inside a service unit is labelled from site-named login units | The process tree of a login that stayed in the transport daemon's unit: each process's leaf cgroup, `argv[0]` and audit login uid, and the trail row that labelled it a service |
+| 0040 A scoped root is a reaper finding once its walk is past the traversal budget | The process table of a known tool, recursive, rooted exactly `unscoped_depth` below a parallel-filesystem mount, hours past the budget in D state, its D-streak and its login session state; and a census of every known tool past the budget whose only hit was a scoped root |
 
 ## What this file is not
 

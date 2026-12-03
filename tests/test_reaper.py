@@ -3632,3 +3632,198 @@ def test_a_non_utf8_argv_root_matches_its_mount(tmp_path, procfs, shim_env,
     shim = run_shim(shim_env, ["find", "/mnt/\udcffc", "-name", "x"],
                     env={"WALK_BLOCKER_MOUNTS": str(mounts), "LC_ALL": locale})
     assert shim.returncode == R.EXIT_REFUSED, shim.stderr
+
+
+# --------------------------------------------------------------------------
+# ADR-0040: a scoped root is still a finding once the walk is past budget
+# --------------------------------------------------------------------------
+
+# Two components below /scratch: scoped work to the shim at unscoped_depth 2.
+SCOPED_ROOT = "/scratch/someone/runs"
+
+
+def test_the_fixture_root_is_scoped_work_to_the_shim(mounts_path):
+    """The premise of every test below: Layer 1 allows this root, so a
+    finding about it is Layer 2's alone."""
+    mounts = read_mounts(mounts_path)
+    assert R.judge_root(SCOPED_ROOT, mounts, POLICY) is None
+    assert R.check(["grep", "-rIn", "pat", SCOPED_ROOT], "/", mounts,
+                   POLICY) is None
+
+
+def test_a_scoped_walk_past_budget_with_a_parent_is_a_runaway(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["bash", "-c", "grep ..."], uid=UID_B,
+               ppid=1, state="S")
+    write_proc(procfs, 4130, "grep", ["grep", "-rlI", "pat", SCOPED_ROOT],
+               uid=UID_B, ppid=500, state="D", cpu_s=3600.0,
+               age_s=9 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    detail = findings[0].detail
+    assert detail["reason"] == "in_scoped_subtree"
+    assert (detail["root"], detail["mount"]) == (SCOPED_ROOT, "/scratch")
+    assert "runaway_traversal" not in reaper.NEVER_KILL
+
+
+def test_a_scoped_walk_past_budget_and_orphaned_is_an_orphan_traversal(
+        procfs, mounts_path):
+    write_proc(procfs, 4131, "find", ["find", SCOPED_ROOT, "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=0.2, age_s=2 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["orphan_traversal"], (
+        "a blocked orphan walk is load, not the orphan_idle leak")
+
+
+def test_a_young_scoped_walk_is_left_alone(procfs, mounts_path):
+    budget = reaper.TRAVERSAL_BUDGET_S
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4132, "grep", ["grep", "-rIn", "pat", SCOPED_ROOT],
+               uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=budget)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+    write_proc(procfs, 4132, "grep", ["grep", "-rIn", "pat", SCOPED_ROOT],
+               uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=budget + 1)
+    assert [f.verdict for f in reaper.classify(
+        scan(procfs), read_mounts(mounts_path))] == ["runaway_traversal"]
+
+
+def test_young_scoped_walks_are_not_a_fanout(procfs, mounts_path):
+    """Fanout has no budget, so counting scoped walks toward it would end
+    young, scoped work at once -- wider than ADR-0040 decided."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for i in range(reaper.FANOUT_N + 2):
+        write_proc(procfs, 4140 + i, "grep",
+                   ["grep", "-rIn", "pat", "%s/%d" % (SCOPED_ROOT, i)],
+                   uid=UID_B, ppid=500, state="D", cpu_s=1.0, age_s=30)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
+def test_scoped_walks_past_budget_are_runaways_not_a_fanout(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    n = reaper.FANOUT_N
+    for i in range(n):
+        write_proc(procfs, 4150 + i, "grep",
+                   ["grep", "-rIn", "pat", "%s/%d" % (SCOPED_ROOT, i)],
+                   uid=UID_B, ppid=500, state="D", cpu_s=10.0,
+                   age_s=2 * 3600)
+    verdicts = [f.verdict for f in reaper.classify(
+        scan(procfs), read_mounts(mounts_path))]
+    assert verdicts == ["runaway_traversal"] * n
+
+
+def test_a_refused_root_names_the_finding_ahead_of_a_scoped_one(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4160, "grep",
+               ["grep", "-rIn", "pat", SCOPED_ROOT, "/scratch"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=2 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    assert findings[0].detail["reason"] == "at_or_near_root"
+    assert findings[0].detail["root"] == "/scratch"
+
+
+def test_a_scoped_walk_still_counts_toward_fanout_through_a_refused_root(
+        procfs, mounts_path):
+    """scoped_only is all-or-nothing: one refused root makes the walk an
+    ordinary member of its parent's fanout group, as before ADR-0040."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for i in range(reaper.FANOUT_N):
+        write_proc(procfs, 4170 + i, "grep",
+                   ["grep", "-rIn", "pat", SCOPED_ROOT, "/scratch"],
+                   uid=UID_B, ppid=500, state="D", cpu_s=1.0, age_s=30)
+    verdicts = [f.verdict for f in reaper.classify(
+        scan(procfs), read_mounts(mounts_path))]
+    assert verdicts == ["fanout_traversal"]
+
+
+def test_a_walk_off_every_expensive_mount_is_still_nothing(
+        procfs, mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4180, "grep", ["grep", "-rIn", "pat", "/var/tmp/x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=9 * 3600)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
+@pytest.mark.parametrize("operand", ["/", "/archive"])
+@pytest.mark.parametrize("age_s", [30, 9 * 3600])
+def test_an_unmodelled_leading_option_from_a_scoped_cwd_is_unparsed(
+        procfs, mounts_path, operand, age_s):
+    """The cwd fallback's scoped hit is a guess, not the walked root. If it
+    stood, a young walk would leave no record, and past the budget a command
+    this code could not parse would be killed under the cwd's name."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4190, "bfs",
+               ["bfs", "-Q", "z", operand, "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=age_s,
+               cwd=SCOPED_ROOT)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["unparsed_traversal"], findings
+
+
+# A tmpfs and a squashfuse image mounted deep under /scratch: both cheap.
+NESTED_CHEAP_MOUNTS = BASE_MOUNTS + (
+    "tmpfs /scratch/someone/ramdisk tmpfs rw,nosuid,nodev 0 0\n"
+    "squashfuse /scratch/someone/image fuse.squashfuse ro,nosuid,nodev 0 0\n")
+
+
+@pytest.fixture
+def nested_mounts_path(tmp_path):
+    path = tmp_path / "nested-mounts"
+    path.write_text(NESTED_CHEAP_MOUNTS)
+    return str(path)
+
+
+def test_the_nested_mounts_are_cheap(nested_mounts_path):
+    """The premise of the tests below: the stamped policy reads both nested
+    rows as cheap, so neither is in read_mounts()'s expensive list."""
+    points = [row[0] for row in read_mounts(nested_mounts_path)]
+    cheap = R.read_cheap_mounts(nested_mounts_path, POLICY)
+    for point in ("/scratch/someone/ramdisk", "/scratch/someone/image"):
+        assert point not in points
+        assert point in cheap
+
+
+@pytest.mark.parametrize("root", ["/scratch/someone/ramdisk",
+                                  "/scratch/someone/image/x"])
+def test_a_walk_on_a_cheap_mount_nested_in_a_scoped_subtree_is_nothing(
+        procfs, nested_mounts_path, root):
+    """ADR-0040 names the innermost EXPENSIVE mount; a root on a cheap mount
+    nested inside it is on the cheap filesystem, so it is no hit at all."""
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4200, "find", ["find", root, "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=99999)
+    findings = reaper.classify(
+        scan(procfs), read_mounts(nested_mounts_path),
+        cheap_mounts=R.read_cheap_mounts(nested_mounts_path, POLICY))
+    assert findings == [], findings
+
+
+def test_a_sibling_of_a_nested_cheap_mount_is_still_scoped(
+        procfs, nested_mounts_path):
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4201, "find",
+               ["find", "/scratch/someone/other", "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=99999)
+    findings = reaper.classify(
+        scan(procfs), read_mounts(nested_mounts_path),
+        cheap_mounts=R.read_cheap_mounts(nested_mounts_path, POLICY))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    assert findings[0].detail["reason"] == "in_scoped_subtree"
+
+
+def test_run_reads_the_cheap_mounts_from_the_mount_table(
+        tmp_path, procfs, nested_mounts_path):
+    """run() is what passes the cheap rows to classify(); without them the
+    tmpfs walk below is a runaway on /scratch."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4202, "find",
+               ["find", "/scratch/someone/ramdisk", "-name", "x"],
+               uid=UID_B, ppid=500, state="D", cpu_s=10.0, age_s=99999)
+    args = _report_args(tmp_path, cg, procfs, nested_mounts_path)
+    reaper.run(args, sleep=lambda _s: None)
+    audit = str(tmp_path / "audit.jsonl")
+    assert not os.path.exists(audit) or _read_audit(audit) == []
