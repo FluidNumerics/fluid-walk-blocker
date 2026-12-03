@@ -57,6 +57,9 @@ the innermost expensive mount containing it, with the reason
 mount, such as a tmpfs or a squashfuse image under it, is on the cheap
 filesystem and is no hit: the reaper reads the cheap mount points from the
 same mount table for this, by mount point and never by `stat()` on the root.
+At one mount point, the last row in the table decides: a cheap mount stacked
+over the expensive one is no hit, and an expensive mount stacked over a cheap
+one is still a hit.
 Every hit the shim makes keeps its own reason, and Layer 1 keeps the default,
 so the shim and the agent hook are unchanged.
 
@@ -99,8 +102,9 @@ mount once it is past it: `runaway_traversal` with its parent alive,
   `test_a_walk_on_a_cheap_mount_nested_in_a_scoped_subtree_is_nothing`,
   `test_run_reads_the_cheap_mounts_from_the_mount_table`, and in the rule
   table `test_judge_root_honors_scope_by_default`,
-  `test_judge_root_without_scope_keeps_every_other_reason` and
-  `test_judge_root_without_scope_skips_a_root_on_a_nested_cheap_mount`.
+  `test_judge_root_without_scope_keeps_every_other_reason`,
+  `test_judge_root_without_scope_skips_a_root_on_a_nested_cheap_mount` and
+  `test_the_last_row_at_a_mount_point_decides_its_class`.
 
 ## Re-measure when
 

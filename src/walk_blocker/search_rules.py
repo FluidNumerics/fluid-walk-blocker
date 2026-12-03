@@ -1184,15 +1184,22 @@ def read_cheap_mounts(path, policy):
     cheap filesystem, not in a scoped subtree of the expensive one. The shim
     and the agent hook never read this, so their verdicts are unchanged.
 
+    At one mount point the LAST row in the table decides, because a later
+    mount stacks over an earlier one and is what the kernel serves: a tmpfs
+    mounted over /scratch is returned here and masks the wekafs row
+    read_mounts() still gives for /scratch, while a wekafs mounted over a
+    tmpfs leaves the point out. read_mounts() keeps its rows unchanged, so
+    the shim and the hook still see the expensive one.
+
     An unreadable table gives [], which is what read_mounts() gives too.
     """
-    found = []
+    last = {}
     try:
         for entry in _mount_entries(path):
-            if classify_mount(entry, policy) != "expensive":
-                found.append(entry[1])
+            last[entry[1]] = classify_mount(entry, policy) != "expensive"
     except OSError:
         return []
+    found = [point for point, cheap in last.items() if cheap]
     found.sort(key=len, reverse=True)
     return found
 
@@ -2737,8 +2744,11 @@ def judge_root(path, mounts, policy, device_bound=False, depth=None,
     The hit names the innermost EXPENSIVE mount containing the root. `cheap`
     is the cheap mount points (read_cheap_mounts()), read only on this path:
     a root on a cheap mount nested inside that expensive one, such as a tmpfs
-    under /scratch, is on the cheap filesystem and is no hit. Mount points,
-    not stat(): stat() on the root can block on the slow filesystem.
+    under /scratch, is on the cheap filesystem and is no hit, and so is one
+    on a cheap mount stacked over that expensive mount at the same point,
+    which read_cheap_mounts() returns only when it is the point's last row.
+    Mount points, not stat(): stat() on the root can block on the slow
+    filesystem.
 
     The two reasons are not equally answerable. `descends_into` says the walk
     STARTS somewhere cheap and will cross onto an expensive mount, which is
@@ -2764,7 +2774,7 @@ def judge_root(path, mounts, policy, device_bound=False, depth=None,
         # reaper consults no depth bound (test_layer2_agrees_with_layer1_...).
         row = containing_mount(path, mounts)
         if row is not None and not any(
-                len(point) > len(row[0]) and depth_below(path, point) is not None
+                len(point) >= len(row[0]) and depth_below(path, point) is not None
                 for point in cheap):
             return (row[0], row[1], "in_scoped_subtree")
     if not hit:

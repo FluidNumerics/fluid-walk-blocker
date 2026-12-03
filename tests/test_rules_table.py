@@ -864,3 +864,25 @@ def test_read_cheap_mounts_returns_the_cheap_points_longest_first(
     assert R.read_cheap_mounts(str(table), policy) == [
         "/scratch/u/ramdisk", "/"]
     assert R.read_cheap_mounts(str(tmp_path / "missing"), policy) == []
+
+
+# A cheap mount stacked over an expensive one at the same point: the last row
+# in the table decides (ADR-0040).
+@pytest.mark.parametrize("rows, hit", [
+    (["fast /scratch wekafs rw 0 0", "tmpfs /scratch tmpfs rw 0 0"], None),
+    (["tmpfs /scratch tmpfs rw 0 0", "fast /scratch wekafs rw 0 0"],
+     ("/scratch", "wekafs", "in_scoped_subtree")),
+    (["srv:/scratch /scratch nfs4 rw 0 0", "auto /scratch autofs rw 0 0"],
+     None),
+    (["auto /scratch autofs rw 0 0", "srv:/scratch /scratch nfs4 rw 0 0"],
+     ("/scratch", "nfs4", "in_scoped_subtree")),
+])
+def test_the_last_row_at_a_mount_point_decides_its_class(
+        tmp_path, policy, rows, hit):
+    table = tmp_path / "mounts"
+    table.write_text("".join(row + "\n" for row in
+                             ["/dev/sda1 / ext4 rw 0 0"] + rows))
+    mounts = R.read_mounts(str(table), policy)
+    cheap = R.read_cheap_mounts(str(table), policy)
+    assert R.judge_root("/scratch/a/b/c", mounts, policy, honor_scope=False,
+                        cheap=cheap) == hit
