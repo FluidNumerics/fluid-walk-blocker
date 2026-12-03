@@ -13,9 +13,8 @@ Expensive by type: @@REMOTE_FSTYPES@@. Listed in this site's configuration:
 A walk is allowed when it is bounded to a depth of @@MAXDEPTH@@ or less (more
 where a mount above allows it), when it stays on the filesystem it starts
 from, or when its root sits at least @@UNSCOPED_DEPTH@@ directory components
-below the mount point. A walk from such a root is held to
-@@TRAVERSAL_BUDGET@@ seconds: the reaper names a longer one, which belongs in
-`walk-job`.
+below the mount point. The reaper names a walk from such a root that runs
+past @@TRAVERSAL_BUDGET@@ seconds; a longer walk belongs in `walk-job`.
 
 @@LOGIN_HOSTS_LINE@@
 

@@ -15,9 +15,9 @@ Expensive by type: `lustre`, `wekafs`, `beegfs`, `gpfs`, `ceph`, `nfs4`,
 
 A walk is allowed when it is bounded to a depth of 2 or less (more where a
 mount above allows it), when it stays on the filesystem it starts from, or
-when its root sits at least 2 directory components below the mount point. A
-walk from such a root is held to 900 seconds: the reaper names a longer one,
-which belongs in `walk-job`.
+when its root sits at least 2 directory components below the mount point.
+The reaper names a walk from such a root that runs past 900 seconds; a
+longer walk belongs in `walk-job`.
 
 `ssh HOST CMD` to `login.example.org`, `example-login` has its remote half
 judged against the mounts listed above.
