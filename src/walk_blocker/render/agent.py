@@ -132,6 +132,7 @@ def substitutions(policy, site, version):
         "@@MOUNT_LINES@@": _mount_lines(policy),
         "@@MAXDEPTH@@": sh["@@MAXDEPTH@@"],
         "@@UNSCOPED_DEPTH@@": sh["@@UNSCOPED_DEPTH@@"],
+        "@@TRAVERSAL_BUDGET@@": page["@@TRAVERSAL_BUDGET@@"],
         "@@LOGIN_HOSTS_LINE@@": _login_hosts_line(site),
         "@@PARTITION@@": page["@@PARTITION@@"],
         "@@DEFAULT_TIME@@": page["@@DEFAULT_TIME@@"],

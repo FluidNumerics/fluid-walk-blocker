@@ -605,6 +605,24 @@ def test_a_disabled_build_differs_only_in_deploy_py(tmp_path, payload):
             in deploy_off)
 
 
+def test_the_agent_pages_carry_the_sites_traversal_budget(tmp_path):
+    """A scoped root is held to the reaper's budget (ADR-0040), so both
+    agent pages quote this site's figure, not the example's."""
+    from walk_blocker.render import agent
+    with open(EXAMPLE) as fh:
+        text = fh.read()
+    assert text.count("traversal_budget_s = 900\n") == 1
+    site_path = tmp_path / "site.toml"
+    site_path.write_text(text.replace("traversal_budget_s = 900\n",
+                                      "traversal_budget_s = 4321\n"))
+    site = build.config.load_site(site_path)
+    for page in (agent.render_rules, agent.render_skill):
+        rendered = " ".join(page(site.policy(), site,
+                                 paths.read_version()).split())
+        assert "at most 4321 seconds" in rendered, page.__name__
+        assert "900 seconds" not in rendered, page.__name__
+
+
 def test_an_agent_template_cannot_leave_a_placeholder():
     from walk_blocker.render import agent
     assert "@@" not in agent.render_rules(

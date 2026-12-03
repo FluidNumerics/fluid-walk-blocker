@@ -15,7 +15,9 @@ Expensive by type: `lustre`, `wekafs`, `beegfs`, `gpfs`, `ceph`, `nfs4`,
 
 A walk is allowed when it is bounded to a depth of 2 or less (more where a
 mount above allows it), when it stays on the filesystem it starts from, or
-when its root sits at least 2 directory components below the mount point.
+when its root sits at least 2 directory components below the mount point. A
+walk from such a root may run at most 900 seconds on the login node; a
+longer walk belongs in `walk-job`.
 
 `ssh HOST CMD` to `login.example.org`, `example-login` has its remote half
 judged against the mounts listed above.
