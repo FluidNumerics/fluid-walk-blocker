@@ -10,8 +10,8 @@ an expensive filesystem. Pick the first of these that answers the question.
 
 1. **Narrow the root.** Start from the directory the answer is in. A root at
    least @@UNSCOPED_DEPTH@@ components below the mount point is scoped work
-   and is never refused, but on the login node it may run at most
-   @@TRAVERSAL_BUDGET@@ seconds; a longer walk belongs in `walk-job`.
+   and is never refused, but it is held to @@TRAVERSAL_BUDGET@@ seconds: the
+   reaper names a longer walk, which belongs in `walk-job`.
 2. **Bound the depth.** `find PATH -maxdepth @@MAXDEPTH@@ ...`,
    `rg --max-depth @@MAXDEPTH@@ PATTERN PATH`, `du -d @@MAXDEPTH@@ PATH`,
    `tree -L @@MAXDEPTH@@ PATH`. Some mounts allow more; see the list below.
