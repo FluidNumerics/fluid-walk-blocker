@@ -122,7 +122,7 @@ pull request it came from, and that nothing moved. That line says
 neither "was amended when issue #N was decided", which promises moved wording,
 nor "corrected", which is reserved for the note above.
 
-The license covers a third edit, which changes spelling and nothing else:
+The license also covers an edit that changes spelling and nothing else:
 respelling a record in American English. Each British-only spelling is
 replaced by its American form, word for word, with no other change to the
 wording, the wrapping or the punctuation. `## Context`, every quoted line,

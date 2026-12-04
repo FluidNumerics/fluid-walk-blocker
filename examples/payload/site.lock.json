@@ -32,7 +32,7 @@
     "docs/adr/0020-opaque-traversal-needs-two-polls.md": "fcf5cdddd7b6ff573e45e0845e818ad6abed705041bac271062591e45846e52c",
     "docs/adr/0021-root-is-the-authorization.md": "3e61bcd2b121b8aba0ddb91098b351c0f4d1f1a128639de8389b2203371a9df2",
     "docs/adr/0022-the-generic-tree-is-published.md": "7e453578fb10dc66a0750b8335477612f5fd3bd6ce7c7d05c4cc7c8ba2d69300",
-    "docs/adr/0023-a-record-states-what-holds-now.md": "2795c3f8d1e50f1079a67d7350e8b34eef92ca10de3c49e55f47d7521d587873",
+    "docs/adr/0023-a-record-states-what-holds-now.md": "e190cde1a16f1f7e9c94bff7ceef06f9b131e617017826d50bb190f204fc9202",
     "docs/adr/0024-a-refusal-is-legible-to-an-indirect-caller.md": "a98b5af98d8789d8f5a50ef659c49e19e22ca2df31ac9aaa7273b6293bec6f4a",
     "docs/adr/0025-spool-readable-by-a-site-group.md": "af9ff82cc320bd293e7972058424b4637303642805bac6d86478c9af0896774e",
     "docs/adr/0026-journal-readable-by-the-spool-group.md": "f6ff9b48c6b25f97318981b0a494987cd22c430ee6e6f0d3b8cae6cb7f183c25",
