@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR-0001 put the first line of defense on `PATH` because a shim is handed
+ADR-0001 put the first line of defence on `PATH` because a shim is handed
 `argv`, not text. Claude Code, the agent behind the founding incident, does
 not reach that shim for most of what it walks:
 

@@ -1,6 +1,7 @@
 # ADR-0017: The reaper's timer slot is site configuration chosen against the live schedule of the target node
 
 **Status:** accepted, 2026-09-16
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0017 — see `docs/evidence.md`
 
 ## Context
@@ -8,9 +9,9 @@
 Layer 2 runs on a `systemd` timer, and a login node is shared: it already
 carries other tenants' timers, cron lines and user-level schedulers, some of
 them latency-sensitive. Every firing of the reaper is a process-table scan
-plus the reconcile, and a firing that lands on top of a neighbor's collector
+plus the reconcile, and a firing that lands on top of a neighbour's collector
 adds jitter to a measurement someone else is taking on the same machine. At a
-reference deployment the neighbors were enumerated by hand, and the slot was
+reference deployment the neighbours were enumerated by hand, and the slot was
 placed in a minute and a second that none of them used; that placement has
 held, and the reason it held is that it was taken from the live schedule and
 not from any document.
@@ -31,15 +32,15 @@ Three alternatives were on the table.
   matters is with a tenant's timer, not a distribution's, and the tree cannot
   know a tenant's schedule. A default is copied; a copied slot is the one
   thing this record forbids.
-- **Randomized delay**, so that collisions average out. Rejected because it
-  walks the firing back into the neighbors the slot was chosen to miss, and
+- **Randomised delay**, so that collisions average out. Rejected because it
+  walks the firing back into the neighbours the slot was chosen to miss, and
   because it makes the audit trail uncorrelatable: "did the reaper run during
   that latency event" is a question a deterministic timer answers and a
   smeared one does not.
 - **Coalescing with the default accuracy**, letting `systemd` merge the
-  wakeup with its neighbors' to save power. Rejected for the same reason
+  wakeup with its neighbours' to save power. Rejected for the same reason
   from the other side: coalescing is designed to move a firing onto a
-  neighbor's, which is the collision being avoided.
+  neighbour's, which is the collision being avoided.
 
 ## Decision
 

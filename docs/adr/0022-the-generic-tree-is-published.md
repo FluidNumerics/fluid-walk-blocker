@@ -1,6 +1,7 @@
 # ADR-0022: The generic tree is published, and the term half of the gate runs only where the terms are
 
 **Status:** accepted, 2026-09-18
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0022 — see `docs/evidence.md`
 
 ## Context

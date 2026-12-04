@@ -4,6 +4,7 @@
 The Decision's paragraph on where superseded wording moves, with the Consequences' count of the narrowings, was amended when issue #139 was decided: an issue's decision may now amend an accepted record without a record of its own. The wording it replaced is recorded under "Superseded wording" below.
 The Decision's paragraph licensing edits to accepted records was amended when issue #199 was decided: the text under "Superseded wording" that says what holds instead is live, and is corrected in place with a Status note, moving nothing. The wording it replaced is recorded under "Superseded wording" below.
 The Decision's paragraph on edits that only add text, with the Consequences bullet on them, was added when issue #220 was decided: such an edit takes a Status note and moves nothing. Nothing moved.
+The Decision's paragraph on respelling a record in American English, with the Consequences bullet on it, was added when issue #284 was decided, and this record's spelling outside `## Context` and quoted text was made American under it: no wording changed. Nothing moved.
 **Evidence:** n/a, structural — see `docs/evidence.md`
 
 ## Context
@@ -39,13 +40,13 @@ Four alternatives were considered.
 live directory showing only what holds. Its strongest form is that a reader
 scanning a directory should not have to open a file to learn it is historical.
 It was rejected on the evidence: every narrowing in this corpus is clause-level,
-and no record is wholly superseded. Externalizing would retire seven records
+and no record is wholly superseded. Externalising would retire seven records
 that are substantially current because one clause in each was narrowed, and it
 would break the dense numbering the corpus relies on.
 
 **Leave the convention and keep patching per file**, as the flag-removal pull
 request did. Its strongest form is that eight clauses is a small number and a
-rule generalized from one case is a rule invented ahead of its evidence. It was
+rule generalised from one case is a rule invented ahead of its evidence. It was
 rejected because the cost is paid by every future narrowing, and because the
 inconsistency is itself the defect: ADR-0008 already carries its superseded
 wording in one shape while seven other records carry theirs in another.
@@ -121,6 +122,18 @@ pull request it came from, and that nothing moved. That line says
 neither "was amended when issue #N was decided", which promises moved wording,
 nor "corrected", which is reserved for the note above.
 
+The license covers a third edit, which changes spelling and nothing else:
+respelling a record in American English. Each British-only spelling is
+replaced by its American form, word for word, with no other change to the
+wording, the wrapping or the punctuation. `## Context`, every quoted line,
+every `Narrows:` quote and every file name stay as written: Context for the
+reason above, the quotes because they are verbatim by definition, and the file
+names because links resolve against them. An accepted American variant, such
+as labelled or judgement, is not a British-only spelling and is not changed.
+The Status block gains one line naming the issue and that nothing moved, and
+like the note on an addition it says neither "was amended when issue #N was
+decided" nor "corrected".
+
 ## Consequences
 
 - **ADR-0018 rejected "edit ADR-0015's Decision in place" and that ground still
@@ -156,6 +169,10 @@ nor "corrected", which is reserved for the note above.
 - **An addition is seen only by its note.** No test reads an added sentence:
   the checks read moved wording and the notes that point at it. A Status note
   left off an addition is caught by review alone.
+- **A respelling is seen only by its note.** No test compares a respelled
+  record with its earlier text, so a respelling that also changed a word, or
+  reached into Context or a quote, is caught by review alone. The diff of a
+  respelling shows one word replaced per change, which is what review reads.
 - **ADR-0005 carries the closing paragraph**, which `TEMPLATE.md` puts last and
   which is a citation target quoted verbatim elsewhere. The new section goes
   above it, and the closing paragraph stays the file's final words.
@@ -200,7 +217,7 @@ and leaves the list to the tests.
 
 Amended when issue #199 was decided. The Decision above read:
 
-> This record is the license for editing the bodies of accepted records, and it
+> This record is the licence for editing the bodies of accepted records, and it
 > exists before any of them is edited. Each such edit is a verbatim move of the
 > superseded wording plus the minimal correction that makes the vacated sentence
 > true, and nothing else — no rewording, no re-wrapping, no tidying in passing.

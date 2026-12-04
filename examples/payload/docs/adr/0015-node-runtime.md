@@ -2,6 +2,7 @@
 
 **Status:** accepted, 2026-09-16
 The clause "Before `sg_exec_real`, the shim forks nothing — no `$(...)`, no backticks, no pipeline" is narrowed by ADR-0018: the fork-free rule is the fast path's, and the guarded path pays one documented fork — the trusted `awk` over `/proc/mounts` — before the real tool.
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0015 — see `docs/evidence.md`
 
 ## Context

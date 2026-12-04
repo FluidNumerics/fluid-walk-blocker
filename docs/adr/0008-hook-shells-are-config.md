@@ -6,6 +6,7 @@ The Decision's exit status for a required hook that fails its proof, edited in p
 The Consequences bullet on Layer 2 was added by PR #87, replacing nothing. Nothing moved.
 The Decision's exit status for a required hook that fails its proof, with the Consequences bullet on Layer 2, was amended when issue #195 was decided: a failed `systemctl daemon-reload` or `enable --now` after the hook step exits with that command's own status, not 4. The wording it replaced is recorded under "Superseded wording" below.
 The Consequences bullet on uninstall was amended when issue #196 was decided: the uninstall visits every hook file the build knows, enabled or not, and removes only walk-blocker's own block or drop-in. The wording it replaced is recorded under "Superseded wording" below.
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0008 — see `docs/evidence.md`
 
 ## Context

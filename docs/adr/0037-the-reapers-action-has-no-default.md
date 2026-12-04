@@ -1,6 +1,7 @@
 # ADR-0037: The reaper's action is a required site value with no default
 
 **Status:** accepted, 2026-10-30
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Narrows:** ADR-0034, "`[reaper].action` is a site value, `report` or `kill`, default `report`."
 **Evidence:** n/a, structural — see `docs/evidence.md`
 

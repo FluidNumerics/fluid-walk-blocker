@@ -2,6 +2,7 @@
 
 **Status:** accepted, 2026-09-16
 The clause "as a record, not as an input" is narrowed by ADR-0027: the uninstall hashes the installed `site.toml` against the digest compiled into it, and refuses on a mismatch.
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Narrows:** ADR-0005, "a future location change is a commit, not a flag"
 **Evidence:** n/a, structural — see `docs/evidence.md`
 

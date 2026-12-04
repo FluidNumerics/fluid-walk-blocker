@@ -55,7 +55,7 @@ Three ways of narrowing the arm were weighed.
 - **Persistence**: require D at two consecutive polls. Chosen. It is the
   smallest change that turns a snapshot into evidence, it needs one
   integer per live process in the state file that already carries per-poll
-  samples for PSI, and it keys on the behavior that separates the two
+  samples for PSI, and it keys on the behaviour that separates the two
   populations rather than on a name.
 
 `stream_filters` is not the fix: it is defined as tools that cannot walk a

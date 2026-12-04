@@ -1,6 +1,7 @@
 # ADR-0001: Two layers, and only one of them enforces
 
 **Status:** accepted, 2026-09-16
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0001 — see `docs/evidence.md`
 
 ## Context
