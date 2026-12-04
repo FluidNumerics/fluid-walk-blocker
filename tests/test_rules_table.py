@@ -209,7 +209,7 @@ def test_an_out_of_range_allowance_falls_back_to_the_global_ceiling():
     assert R._parse_depth_by_mount("/home=8", 8) == {"/home": 8}
     # ...and the cap is the argument, not a constant.
     assert R._parse_depth_by_mount("/home=8", 6) == {}
-    # A trailing slash on the key is normalised to the mount point spelling.
+    # A trailing slash on the key is normalized to the mount point spelling.
     assert R._parse_depth_by_mount("/home/=3", 8) == {"/home": 3}
 
 
@@ -655,7 +655,7 @@ def test_classify_an_unlisted_remote_type_by_addr_option_is_expensive(policy):
 def test_an_override_matches_a_mount_point_written_with_a_trailing_slash(policy, spelling):
     # /proc/mounts prints mount points without a trailing slash, but an
     # operator's table or a bind mount can carry one; the override lookup
-    # normalises it. Pinned because a mutation removing the normalisation
+    # normalizes it. Pinned because a mutation removing the normalization
     # passed every other test (review round 2 on the schema PR).
     assert "/home" in policy.mounts
     assert R.classify_mount(("fast", spelling, "ext4", "rw"), policy) == "expensive"
@@ -718,7 +718,7 @@ def test_read_mounts_with_no_table_has_no_opinion(tmp_path, policy):
     assert R.read_mounts(str(tmp_path / "missing"), policy) == []
 
 
-def test_read_mounts_honours_a_cheap_override(node_fs, policy):
+def test_read_mounts_honors_a_cheap_override(node_fs, policy):
     small = policy.replace(mounts={"/archive": ("cheap", None)})
     assert "/archive" not in [row[0] for row in R.read_mounts(node_fs["mounts"], small)]
 

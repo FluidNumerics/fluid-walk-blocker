@@ -562,7 +562,7 @@ def test_refusal_has_no_placeholder_and_no_predecessor_name(shim_env):
 # depth handling the matrix cannot express
 # --------------------------------------------------------------------------
 
-def test_shim_honours_a_per_mount_depth_allowance(shim_env):
+def test_shim_honors_a_per_mount_depth_allowance(shim_env):
     """The compiled `/home` override at 4, from the fixture policy."""
     assert run_shim(shim_env, ["find", "/home/me", "-maxdepth", "4"]).returncode == 0
     assert run_shim(shim_env, ["tree", "-L", "4", "/home/me"]).returncode == 0
@@ -840,7 +840,7 @@ MOUNT_READER_CASES = [
     ("find-deep-enough-to-be-scoped", ["find", "/scratch/runs/set-01", "-name", "x"], False),
     ("device-bound-from-slash", ["find", "/", "-xdev", "-name", "x"], False),
     ("grep-recursive-on-a-home", ["grep", "-r", "pat", "/home"], True),
-    ("home-allowance-honoured", ["find", "/home/me", "-maxdepth", "4"], False),
+    ("home-allowance-honored", ["find", "/home/me", "-maxdepth", "4"], False),
 ]
 
 
@@ -1129,7 +1129,7 @@ def _strip_arithmetic(code):
 _CASE_ARM = re.compile(r"^\s*(?:'[^']*'|[^()`$'])*\)")
 
 
-def _fork_offences(line):
+def _fork_offenses(line):
     """Why one shim line would fork, or () if it would not."""
     code = line.split("#", 1)[0] if not line.strip().startswith("#") else ""
     code = _strip_arithmetic(code)
@@ -1178,7 +1178,7 @@ def test_the_fast_path_forks_nothing(rendered_shim):
     offenders = []
     for lo, hi in regions:
         for lineno, line in enumerate(shim[lo:hi], start=lo + 1):
-            for why in _fork_offences(line):
+            for why in _fork_offenses(line):
                 offenders.append((lineno, why, line.strip()))
     assert offenders == [], "nothing before sg_exec_real may fork; found %d: %s" % (
         len(offenders), offenders[:4])
@@ -1187,26 +1187,26 @@ def test_the_fast_path_forks_nothing(rendered_shim):
 def test_the_fast_path_fork_check_can_actually_fail():
     """A guard whose only evidence is that nothing triggered it is not
     tested: the same predicate, over lines that must and must not trip it."""
-    assert _fork_offences("sg_x=$(date)") == ("command substitution",)
-    assert _fork_offences("sg_x=`date`") == ("command substitution",)
-    assert _fork_offences("printf x | cat") == ("pipeline",)
-    assert _fork_offences('[ -n "$x" ] || return 1') == ()
-    assert _fork_offences("    ''|*[!0-9]*) sg_v='' ;;") == ()
-    assert _fork_offences("# a comment with $( and | in it") == ()
-    assert _fork_offences("    foo) printf x | cat ;;") == ("pipeline",)
-    assert _fork_offences("    sg_x=$(a | b)") == ("command substitution", "pipeline")
-    assert _fork_offences("sg_n=$((sg_n + 1))") == ()
-    assert _fork_offences("    --*) sg_rl_n=$((sg_rl_n + 1)) ;;") == ()
-    assert _fork_offences("sg_m=$((a | b))") == ()
-    assert _fork_offences("sg_n=$((sg_n + 1)); sg_d=$(date)") == ("command substitution",)
-    assert _fork_offences("sg_x=$(( $(date) ))") == ("command substitution",)
-    assert _fork_offences("sg_x=$(( $((1 + 2)) + 3 ))") == ()
-    assert _fork_offences("sg_x=$((1+2") == ("command substitution",)
+    assert _fork_offenses("sg_x=$(date)") == ("command substitution",)
+    assert _fork_offenses("sg_x=`date`") == ("command substitution",)
+    assert _fork_offenses("printf x | cat") == ("pipeline",)
+    assert _fork_offenses('[ -n "$x" ] || return 1') == ()
+    assert _fork_offenses("    ''|*[!0-9]*) sg_v='' ;;") == ()
+    assert _fork_offenses("# a comment with $( and | in it") == ()
+    assert _fork_offenses("    foo) printf x | cat ;;") == ("pipeline",)
+    assert _fork_offenses("    sg_x=$(a | b)") == ("command substitution", "pipeline")
+    assert _fork_offenses("sg_n=$((sg_n + 1))") == ()
+    assert _fork_offenses("    --*) sg_rl_n=$((sg_rl_n + 1)) ;;") == ()
+    assert _fork_offenses("sg_m=$((a | b))") == ()
+    assert _fork_offenses("sg_n=$((sg_n + 1)); sg_d=$(date)") == ("command substitution",)
+    assert _fork_offenses("sg_x=$(( $(date) ))") == ("command substitution",)
+    assert _fork_offenses("sg_x=$(( $((1 + 2)) + 3 ))") == ()
+    assert _fork_offenses("sg_x=$((1+2") == ("command substitution",)
     # A quoted metacharacter in a case pattern is a pattern, not a pipe or a
     # substitution -- the glob converter's arm -- and the body is still read.
-    assert _fork_offences("            '.'|'('|')'|'$'|'|'|'\\') sg_ere=\"$sg_ere\\\\$sg_ge_c\" ;;") == ()
-    assert _fork_offences("            '('|'|') sg_x=$(date) ;;") == ("command substitution",)
-    assert _fork_offences("            '|') printf x | cat ;;") == ("pipeline",)
+    assert _fork_offenses("            '.'|'('|')'|'$'|'|'|'\\') sg_ere=\"$sg_ere\\\\$sg_ge_c\" ;;") == ()
+    assert _fork_offenses("            '('|'|') sg_x=$(date) ;;") == ("command substitution",)
+    assert _fork_offenses("            '|') printf x | cat ;;") == ("pipeline",)
 
 
 def test_the_fork_check_would_catch_an_injected_fork(rendered_shim):
@@ -1217,7 +1217,7 @@ def test_the_fork_check_would_catch_an_injected_fork(rendered_shim):
                       and not shim[i].strip().startswith("#"))
         mutated = list(shim)
         mutated[target] = "    sg_injected=$(date)"
-        hits = [i for i in range(lo, hi) if _fork_offences(mutated[i])]
+        hits = [i for i in range(lo, hi) if _fork_offenses(mutated[i])]
         assert hits == [target], (lo, hi, hits)
 
 
@@ -1330,7 +1330,7 @@ def _programs_run(lines):
     A failed execve is not a program: dash searches PATH by attempting
     execve in each directory and leaves an ENOENT line per miss, where bash
     stats first. The refusal test arranges its PATH so no miss occurs, and
-    this filter is the second line of defence for a whole line; a miss
+    this filter is the second line of defense for a whole line; a miss
     strace splits across `<unfinished ...>` and `<... resumed>` would not be
     caught here, which is why the arrangement comes first.
     """

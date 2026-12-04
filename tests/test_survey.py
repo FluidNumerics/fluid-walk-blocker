@@ -250,7 +250,7 @@ def test_a_filesystem_that_reports_more_free_inodes_than_it_has_reads_as_zero():
 @pytest.mark.parametrize("locale", ("C", "C.UTF-8"))
 def test_a_non_utf8_mount_table_is_surveyed_not_raised(tmp_path, locale):
     """Issue #163, for the other node reader of the mount table. survey.py
-    already decoded with errors="replace", so this pins behaviour that held
+    already decoded with errors="replace", so this pins behavior that held
     before the fix; it is not the fix's oracle. A source byte that is not
     UTF-8 is replaced, not raised on, and the `host:` source still reads as
     remote, as the shim's byte readers class it."""

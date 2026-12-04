@@ -1,6 +1,7 @@
 # ADR-0017: The reaper's timer slot is site configuration chosen against the live schedule of the target node
 
 **Status:** accepted, 2026-09-16
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0017 — see `docs/evidence.md`
 
 ## Context
@@ -67,7 +68,7 @@ relink and kill budgets so a firing cannot overrun into the next.
 fiction, and a test in the site's own repository, not this tree, is the right
 place to pin that a slot matches its census.
 
-**A monotonic neighbour cannot be dodged by a slot.** A timer on
+**A monotonic neighbor cannot be dodged by a slot.** A timer on
 `OnUnitActiveSec` drifts; the census records it, the site accepts the
 occasional coincidence, and the audit trail's timestamps are what make the
 coincidence visible afterwards. This is a cost, and it is the reason the
@@ -87,8 +88,8 @@ installer checklist point here rather than at a `CLAUDE.md` paragraph.
 Before every deploy that changes `[timer]`, and whenever a tenant adds or
 moves a timer, a collector, or a cron line on the node. Run `systemctl
 list-timers --all` as root and `systemctl --user list-timers` for every
-account, read each neighbour's `AccuracySec` and `RandomizedDelaySec`, list
-the site's cron, and choose a minute and second no neighbour uses. Keep the
+account, read each neighbor's `AccuracySec` and `RandomizedDelaySec`, list
+the site's cron, and choose a minute and second no neighbor uses. Keep the
 census, dated, beside `site.toml`. A slot that still holds against a new
 census is kept on purpose; a slot that no longer holds is changed in a diff.
 

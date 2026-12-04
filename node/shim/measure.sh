@@ -205,7 +205,7 @@ require_count() {
 #   awk -v b=abc 'BEGIN{printf "%s %d", b+0, ("2.87" > b)}'   ->   0 0
 #
 # Measured on GNU awk, on a node and again on a workstation, so it is the
-# deployed tool's behaviour and not an inference from POSIX prose.
+# deployed tool's behavior and not an inference from POSIX prose.
 #
 # So the damage is the opposite of "fires on every run": for a letter-leading
 # typo -- the common shape -- the gate silently PASSES, and a shim that really
@@ -240,7 +240,7 @@ PCT_CAP=999
 # PCT_CAP -- one that disagreed by that much or more, or one whose reference
 # measured nothing -- so the gate would be on and keeping the pairs it exists
 # to throw away. Refused, not clamped: an operator who asked for 1000 believes
-# something this script cannot honour. A negative allowance stays allowed; it
+# something this script cannot honor. A negative allowance stays allowed; it
 # is the documented "discard everything" -- every pair in ratio mode, and in
 # single-guard mode, where there are no pairs, a drift refusal of the run.
 # Single-guard mode never reads FLOOR_MAX_PCT, so there it does nothing.
@@ -705,7 +705,7 @@ while [ "$_p" -le "$PAIRS" ]; do
     # `r > 0` on these two lines is already guaranteed: the positivity check
     # above discards the pair unless M_FAST > 0 && M_GUARDED > 0 for both
     # halves, and `r` is the reference half's copy of those same strings. The
-    # guard is kept as a defence and is not reachable from a run, so no test
+    # guard is kept as a defense and is not reachable from a run, so no test
     # pins it (issue #197). The floor guard above is reachable and is pinned.
     _pr_fast=$(awk -v c="$_c_fast" -v r="$_r_fast" \
         'BEGIN{printf "%.3f", (r > 0 ? c/r : 0)}')

@@ -414,7 +414,7 @@ account (ADR-0004):
   re-check it after a Claude Code upgrade. Claude Code reads it at the start of every
   session, from every user's account. With the option off, the deploy
   removes `<prefix>/agent` and a drop-in at that path that is
-  walk-blocker's, recognised by its `walk-blocker` marketplace entry, and
+  walk-blocker's, recognized by its `walk-blocker` marketplace entry, and
   leaves any other file there as it was. With the option on, a file there
   that is not walk-blocker's refuses the install (exit 6) before its first
   command, and so does an `rg` that does not resolve in
@@ -1040,7 +1040,7 @@ uv run walk-blocker build --site site.toml --out payload/
 then copy the payload to the node and run the install again (steps 6 to
 8). An install to the same `[install].prefix`, `[install].unit_dir`,
 `[install].tmpfiles_dir` and `[hooks.<shell>].file` paths is the redeploy:
-it recognises its own payload marker, replaces the payload from the
+it recognizes its own payload marker, replaces the payload from the
 snapshot, rewrites the hook blocks between their markers, and restarts the
 timer. The diff to `site.toml`, reviewed in the site's own repository, is
 the review ADR-0005 wanted for a root-run installer's write targets.

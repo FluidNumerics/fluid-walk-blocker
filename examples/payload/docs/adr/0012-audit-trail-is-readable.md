@@ -3,6 +3,7 @@
 **Status:** accepted, 2026-09-16
 The Decision's clause "`[install].spool_dir` is `0755`, root-owned: writable by root alone, readable by everyone." is narrowed by ADR-0025: the spool is `root:<spool_group> 02750`, readable by one site-named group, and the superseded wording is recorded under "Superseded wording" below.
 The text saying what holds instead, under the ADR-0025 entry in "Superseded wording", was corrected in place for issue #95: it now names the mode bits as what limits the reader set, and that a named ACL entry can widen it. Nothing moved (ADR-0023).
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Narrows:** ADR-0004, "none of it writable by the account being monitored"
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0012 — see `docs/evidence.md`
 
@@ -87,8 +88,8 @@ somebody's deliberate decision and not this installer's to revoke.
   several distinct things and they do not share a remedy — a `chown` does
   nothing for a mode, a `chmod` does nothing for a symlink leaving the tree.
   Each class gets a true sentence and a command that works, or no command where
-  there is no correct one. An unrecognised reason still refuses, and says it
-  could not characterise the finding rather than guessing.
+  there is no correct one. An unrecognized reason still refuses, and says it
+  could not characterize the finding rather than guessing.
 - **`main` moving is not the node moving.** This decision takes effect on a
   node at its next deploy, not at merge. Until then that node's trail stays
   unreadable and every reading that depends on it stays blocked.

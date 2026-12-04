@@ -7,7 +7,7 @@ command line the way the predecessor's suite did. It stamps a copy instead,
 through the same `stamp_text()` the build uses, with a FICTIONAL site whose
 prefix, hook files, spool and tool path all live under `tmp_path` -- and
 stages a rendered `guard.sh` and `wrapped_names.sh` beside it, from the real
-renderer, because the installer's behaviour depends on its own location
+renderer, because the installer's behavior depends on its own location
 (`$HERE/wrapped_names.sh` is sourced; `require_deployed_copy()` compares
 `$HERE` against `$PREFIX/shim`).
 

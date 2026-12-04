@@ -2,6 +2,7 @@
 
 **Status:** accepted, 2026-09-16
 The clause "`[filesystems].remote_fstypes` is a filesystem-*type* test" is narrowed by ADR-0016 (mount class: remoteness default, per-mount overrides, out-of-band survey).
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0007 — see `docs/evidence.md`
 
 ## Context
@@ -185,7 +186,7 @@ written with the schema rather than with this record; the bar is here:
   cap hit, supplies the shape of the risk.
 - **Measure the content-reading tool before `find`.** The allowance is
   tool-agnostic, and `rg --max-depth` is the content-reading tool this tree's
-  own refusal text recommends in place of `grep -r`. What a raise authorises is
+  own refusal text recommends in place of `grep -r`. What a raise authorizes is
   not merely a metadata walk but a multi-threaded read of every byte one level
   deeper, on the login node, with no wall-clock bound.
 

@@ -4,6 +4,7 @@
 The Decision's paragraph on where superseded wording moves, with the Consequences' count of the narrowings, was amended when issue #139 was decided: an issue's decision may now amend an accepted record without a record of its own. The wording it replaced is recorded under "Superseded wording" below.
 The Decision's paragraph licensing edits to accepted records was amended when issue #199 was decided: the text under "Superseded wording" that says what holds instead is live, and is corrected in place with a Status note, moving nothing. The wording it replaced is recorded under "Superseded wording" below.
 The Decision's paragraph on edits that only add text, with the Consequences bullet on them, was added when issue #220 was decided: such an edit takes a Status note and moves nothing. Nothing moved.
+The Decision's paragraph on respelling a record in American English, with the Consequences bullet on it, was added when issue #284 was decided, and this record's spelling outside `## Context` and quoted text was made American under it: no wording changed. Nothing moved.
 **Evidence:** n/a, structural — see `docs/evidence.md`
 
 ## Context
@@ -99,7 +100,7 @@ full — are a named list of narrowing pairs in that test, each with its reason,
 so that an exemption is countable and has to be argued for rather than
 absorbed by a looser matcher.
 
-This record is the licence for editing the bodies of accepted records, and it
+This record is the license for editing the bodies of accepted records, and it
 exists before any of them is edited. Each such edit is a verbatim move of the
 superseded wording plus the minimal correction that makes the vacated sentence
 true, and nothing else — no rewording, no re-wrapping, no tidying in passing.
@@ -112,7 +113,7 @@ reads that line, not the edit, so review alone catches a correction made
 without one, or with one the test cannot read: worded without "corrected", or
 placed outside the Status block.
 
-The licence covers one edit more, which is neither a move nor a correction:
+The license covers one edit more, which is neither a move nor a correction:
 an edit that only adds text to a record's `## Decision` or `## Consequences`
 — a new sentence or bullet, with nothing in the record replaced. It moves
 nothing, because nothing is superseded. It is still an edit to an accepted
@@ -121,11 +122,23 @@ pull request it came from, and that nothing moved. That line says
 neither "was amended when issue #N was decided", which promises moved wording,
 nor "corrected", which is reserved for the note above.
 
+The license also covers an edit that changes spelling and nothing else:
+respelling a record in American English. Each British-only spelling is
+replaced by its American form, word for word, with no other change to the
+wording, the wrapping or the punctuation. `## Context`, every quoted line,
+every `Narrows:` quote and every file name stay as written: Context for the
+reason above, the quotes because they are verbatim by definition, and the file
+names because links resolve against them. An accepted American variant, such
+as labelled or judgement, is not a British-only spelling and is not changed.
+The Status block gains one line naming the issue and that nothing moved, and
+like the note on an addition it says neither "was amended when issue #N was
+decided" nor "corrected".
+
 ## Consequences
 
 - **ADR-0018 rejected "edit ADR-0015's Decision in place" and that ground still
   holds.** It cited `docs/adr/TEMPLATE.md`, and the reason underneath it — that
-  the history of what was claimed stays readable — is honoured here rather than
+  the history of what was claimed stays readable — is honored here rather than
   overturned. What changes is where that history lives: a named section in the
   same file instead of the sentence's original position. ADR-0018 is not
   narrowed by this record and its own wording is unchanged.
@@ -148,7 +161,7 @@ nor "corrected", which is reserved for the note above.
   which is why the section is keyed on a record holding superseded wording
   rather than on something narrowing it. The tests, not a count kept here,
   say which records carry the section.
-- **A "verbatim" move is not checkable by the test.** The comparison normalises
+- **A "verbatim" move is not checkable by the test.** The comparison normalizes
   whitespace and strips emphasis and code spans, so a move that silently
   re-wraps a line or drops a backtick passes. Review is the only thing that
   catches it, which is why the move is specified as verbatim rather than as
@@ -156,6 +169,10 @@ nor "corrected", which is reserved for the note above.
 - **An addition is seen only by its note.** No test reads an added sentence:
   the checks read moved wording and the notes that point at it. A Status note
   left off an addition is caught by review alone.
+- **A respelling is seen only by its note.** No test compares a respelled
+  record with its earlier text, so a respelling that also changed a word, or
+  reached into Context or a quote, is caught by review alone. The diff of a
+  respelling shows one word replaced per change, which is what review reads.
 - **ADR-0005 carries the closing paragraph**, which `TEMPLATE.md` puts last and
   which is a citation target quoted verbatim elsewhere. The new section goes
   above it, and the closing paragraph stays the file's final words.

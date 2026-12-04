@@ -255,7 +255,7 @@ CASES = [
      "--color contains 'r' but is not a clustered short option"),
 
     # --- a bound by DEVICE, not by depth ------------------------------------
-    # Depth was the only bound this table recognised, so the standard way of
+    # Depth was the only bound this table recognized, so the standard way of
     # steering a walk AWAY from an expensive filesystem was invisible to it.
     # Measured on the tools against a local directory holding two network
     # mounts (one parallel filesystem, one NFS export):
@@ -322,7 +322,7 @@ CASES = [
     ("device-bound-rg-abbreviation-is-not-one",
      ["rg", "--one-file", "pat", "/"],
      "/var/tmp", REFUSE,
-     "rg is clap and rejects prefixes, so honouring this would model a "
+     "rg is clap and rejects prefixes, so honoring this would model a "
      "grammar the tool does not have"),
     ("device-bound-fd",
      ["fd", "--one-file-system", "pat", "/"],
@@ -357,7 +357,7 @@ CASES = [
     # The COLLISION spellings, not the clean ones. A device flag consumed as
     # another flag's value is that flag's value: `rg -e --one-file-system /`
     # searches for the literal string `--one-file-system`, so nothing bounds
-    # the walk. A scanner that matched device flags without honouring a
+    # the walk. A scanner that matched device flags without honoring a
     # pending value would read it as bounded -- the same shape as an earlier review's
     # `rg -ne --max-depth 1`, which is why it gets a row rather than an
     # assumption.
@@ -649,7 +649,7 @@ CASES = [
      "/var/tmp", REFUSE, "same shape where -r still follows"),
     ("real-depth-bound-survives-the-fix",
      ["rg", "--max-depth", "1", "pat", "/scratch"],
-     "/var/tmp", ALLOW, "an actual bound must still be honoured"),
+     "/var/tmp", ALLOW, "an actual bound must still be honored"),
     # fd, not du: du's `-d` stopped being a bound when du lost its depth flag. Verified against fd
     # on the tool -- `fd -d2 . top` returned the depth-2 entries.
     ("real-depth-bound-attached-survives",
@@ -855,7 +855,7 @@ CASES = [
      "fd(1) walked the cwd to depth 2 with the bound as template data"),
     ("fd-bound-before-the-exec-template-still-counts",
      ["fd", "--max-depth", "1", "-x", "echo", "{}"],
-     FAST_CWD, ALLOW, "the inverse: a real bound before -x is honoured"),
+     FAST_CWD, ALLOW, "the inverse: a real bound before -x is honored"),
     ("fd-exec-batch-gets-the-same-treatment",
      ["fd", "-X", "echo", "/tmp/cheap"],
      FAST_CWD, REFUSE, "-X is the same shape as -x"),
@@ -984,10 +984,10 @@ CASES = [
     ("dir-action-attached-long-then-r",
      ["grep", "--directories=skip", "-r", "needle", "/scratch"],
      "/var/tmp", REFUSE, "order still decides for the long spelling"),
-    ("dir-action-rgrep-honours-skip",
+    ("dir-action-rgrep-honors-skip",
      ["rgrep", "-d", "skip", "needle", "/scratch"],
      "/var/tmp", ALLOW,
-     "rgrep is grep -r, so it starts recursive AND honours -d skip -- "
+     "rgrep is grep -r, so it starts recursive AND honors -d skip -- "
      "`always=True` said otherwise and made this a false refusal"),
     ("dir-action-rgrep-plain-still-descends",
      ["rgrep", "needle", "/scratch"],
@@ -1061,7 +1061,7 @@ CASES = [
      "--dereference-recursive, so getopt resolves nothing and the -r stands"),
 
     # --- a token that is another flag's VALUE is not an exec introducer ----
-    # The shim tested its exec-introducer list before honouring a pending
+    # The shim tested its exec-introducer list before honoring a pending
     # value, so `-x` as --exclude's value started a template that swallowed
     # the real bound: the shim refused while the table allowed. clap rejects
     # this exact command ("--exclude <pattern>... requires a value but none
@@ -1100,10 +1100,10 @@ CASES = [
     #   fd -xecho      tfile --max-depth 1   -> (nothing: same)
     #   fd -x echo     tfile --max-depth 1   -> 3 entries, unbounded
     # So only the SEPARATE form swallows what follows.
-    ("fd-glued-short-exec-honours-a-following-bound",
+    ("fd-glued-short-exec-honors-a-following-bound",
      ["fd", "-xecho", "tfile", "--max-depth", "1"],
      FAST_CWD, ALLOW, "-xecho takes only `echo`; the bound after it is real"),
-    ("fd-attached-exec-honours-a-following-bound",
+    ("fd-attached-exec-honors-a-following-bound",
      ["fd", "--exec=echo", "tfile", "--max-depth", "1"],
      FAST_CWD, ALLOW, "...and the attached long spelling"),
     ("fd-separate-exec-still-swallows-the-bound",
@@ -1262,10 +1262,10 @@ CASES = [
     # `find -D search /scratch -name x` are both accepted by find(1), and
     # both used to end the operand scan on the first token and fall back to
     # the cwd -- a bypass needing no `--` at all.
-    ("find-optimise-level",
+    ("find-optimize-level",
      ["find", "-O3", "/scratch", "-name", "x"],
      "/var/tmp", REFUSE, "-O3 is a leading option, not the end of the operands"),
-    ("find-optimise-level-with-dashdash",
+    ("find-optimize-level-with-dashdash",
      ["find", "-O3", "--", "/scratch", "-name", "x"],
      "/var/tmp", REFUSE, "and it composes with the end-of-options marker"),
     ("find-debug-flag-eats-its-value",
@@ -1488,7 +1488,7 @@ CASES = [
     ("bfs-dashdash-then-root-flag-then-empty",
      ["bfs", "--", "-f", "/scratch", "", "-name", "x"],
      FAST_CWD, REFUSE, "same, with the empty operand after the root"),
-    # ...and it must not over-refuse. bfs still honours its own options after
+    # ...and it must not over-refuse. bfs still honors its own options after
     # `--`: measured, `bfs -- -f cheap -name x` exits 0 and walks ONLY cheap,
     # so `-f` is a root flag there and not a path called "-f". Charging its
     # value is what keeps these allowed from a expensive cwd -- the failure mode of

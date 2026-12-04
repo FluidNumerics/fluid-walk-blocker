@@ -480,7 +480,7 @@ def classify_origin(leaf, proc=None, procs=None):
 
     Separating a daemon's unit from a person's session is ANNOTATION, not a
     filter. Every record that would exist without the label still exists; a
-    reader can drop daemons with one expression instead of by recognising
+    reader can drop daemons with one expression instead of by recognizing
     names. Excluding them outright would rest on who launched a process rather
     than on whether it can walk a tree, and suppressing trail noise before the
     trail has been read is re-introducing a gate on a guess (ADR-0009).
@@ -1347,7 +1347,7 @@ def _latch_key(key):
     Construction-time, because the symptom of a third shape is not an
     exception: it is a state file whose prune silently keeps or drops the
     wrong entries, which surfaces as audit rows that repeat or go missing
-    weeks later. A key this function does not recognise is a bug in this
+    weeks later. A key this function does not recognize is a bug in this
     file, and the poll that would have written it is not one to trust.
     """
     if key in LATCH_SENTINELS:

@@ -1,6 +1,7 @@
 # ADR-0037: The reaper's action is a required site value with no default
 
 **Status:** accepted, 2026-10-30
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Narrows:** ADR-0034, "`[reaper].action` is a site value, `report` or `kill`, default `report`."
 **Evidence:** n/a, structural — see `docs/evidence.md`
 
@@ -77,7 +78,7 @@ bar for `kill` stays ADR-0009's.
 - `validate` and a writing `build` of the example print ADR-0034's notice
   line. That is the line working, not noise.
 - `node/reaper.py` keeps `--report` as its own argparse default. A hand
-  run with no flag reports; that is the reaper's behaviour under its argv
+  run with no flag reports; that is the reaper's behavior under its argv
   (ADR-0034), not a site default, and the unit always passes a flag.
 - `test_the_reaper_action_is_a_closed_set_with_no_default` and the
   `reaper.action removed` row of `test_bad_site_is_refused` pin the rest.

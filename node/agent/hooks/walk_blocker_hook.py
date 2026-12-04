@@ -51,7 +51,7 @@ and a backtick substitution nested inside another. A `case` inside a
 substitution makes the whole call unreadable, so it gets no decision.
 
 The hook reads one environment variable, `WALK_BLOCKER_UNSCOPED`. It does not
-honour the shim's test seams: they are audited where the shim reads them, and
+honor the shim's test seams: they are audited where the shim reads them, and
 a hook decision is not a journal record (ADR-0036).
 
 Stdlib-only Python 3.9 (ADR-0015): it runs on a login node and on a

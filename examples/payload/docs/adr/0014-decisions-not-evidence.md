@@ -1,6 +1,7 @@
 # ADR-0014: The generic tree carries decisions, not site evidence
 
 **Status:** accepted, 2026-09-16
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** n/a, structural — see `docs/evidence.md`
 
 ## Context
@@ -52,7 +53,7 @@ it names the class of measurement, writes "measured at a reference
 deployment", gives the condition under which a site should measure again and
 the procedure for doing so, and names the `site.toml` key the result would
 change. It carries no hostnames, usernames, uids, partition or QoS names,
-customer, vendor or engineer names, neighbour timers, capacities, inode
+customer, vendor or engineer names, neighbor timers, capacities, inode
 counts, percentages, user or core counts, timings, vendor build strings, dates
 of on-node measurements, or issue and review-round numbers. Filesystem type
 names are vocabulary. The founding incident is described by its shape: an

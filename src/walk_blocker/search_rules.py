@@ -65,7 +65,7 @@ EXIT_REFUSED = 77
 # test seam.
 ESCAPE_HATCH = "WALK_BLOCKER_UNSCOPED"
 
-# The two runtime test seams this module honours, and the only environment it
+# The two runtime test seams this module honors, and the only environment it
 # reads (in Policy.from_env). Both are audited by the shim when they change an
 # outcome, and neither gains a sibling that carries a site value (ADR-0013).
 FSTYPES_SEAM = "WALK_BLOCKER_FSTYPES"
@@ -74,7 +74,7 @@ DEPTH_BY_MOUNT_SEAM = "WALK_BLOCKER_DEPTH_BY_MOUNT"
 # The directory actions that mean "this invocation walks a tree".
 # "recurse_default" is never set BY a flag -- only a profile's
 # dir_action_default carries it -- so an action still reading it is the signal
-# that nothing has overridden the tool's own behaviour. See Profile.
+# that nothing has overridden the tool's own behavior. See Profile.
 RECURSE_ACTIONS = ("recurse", "recurse_default")
 
 # Wrappers that run their remaining arguments as another command and never
@@ -494,7 +494,7 @@ class Profile(object):
                  depth_digits=None, fallback_needs_tty=False,
                  nopat_flags=(), nopat_off_flags=()):
         # A bound by DEVICE rather than by depth. Depth was the only bound this
-        # table recognised, so the standard way of steering a walk AWAY from an
+        # table recognized, so the standard way of steering a walk AWAY from an
         # expensive filesystem was invisible to it and `find / -xdev` -- which
         # never enters the expensive mounts at all -- was refused for
         # descending into them. A refusal that is wrong about the user's
@@ -617,7 +617,7 @@ class Profile(object):
         # A default depth only means anything for a tool whose traversal is
         # something it does by default, which is what the third action value
         # records. Without the action there is nothing to tell "the tool's own
-        # behaviour" from "a flag asked for this".
+        # behavior" from "a flag asked for this".
         assert (default_depth is None) or (
             dir_action_default == "recurse_default"), names
         self.default_depth = default_depth
@@ -946,7 +946,7 @@ PROFILES = (
             # separators. Built from `ugrep --help`'s own option headers --
             # 13 take a required argument, 5 (-? -K -Q -Z -m) take an OPTIONAL
             # one, 44 take none -- and cross-checked against the tool by
-            # re-deriving the set from its behaviour: 31 letters definitely
+            # re-deriving the set from its behavior: 31 letters definitely
             # clusterable, 13 definitely not, 0 disagreements with this set.
             # The seven that derivation calls INCONCLUSIVE (-g -q -v -L -M -O
             # -V) write no file list, so a hit count cannot answer for them;
@@ -1100,7 +1100,7 @@ def wrapped_names(unwrapped):
 # Documentation, not machinery: nothing reads this. Both consumers decide the
 # same question from whether the profile HAS depth flags -- the shim from an
 # empty depth-flag list, the table from depth_bound() returning None -- so a
-# name added here changes no behaviour on its own. It is kept because "which
+# name added here changes no behavior on its own. It is kept because "which
 # tools can never be bounded" is a fact worth being able to read off the table.
 UNBOUNDABLE = frozenset(
     name for p in PROFILES if not p.depth_flags for name in p.names
@@ -1313,7 +1313,7 @@ def offending_mount(path, mounts, policy):
 # falling back to the cwd.
 #
 # bfs shares this profile and its flag set is a SUPERSET, which the profile
-# honoured for predicates (-maxdepth) and not for flags. That gap was found in
+# honored for predicates (-maxdepth) and not for flags. That gap was found in
 # the wild: several live `bfs -S dfs -regextype findutils-default / ...`
 # processes, one unbounded at / for days, every one of them read as walking
 # the CWD because the scan stopped dead at `-S`.
@@ -2026,7 +2026,7 @@ def device_bounded(profile, argv):
     merged: a depth bound makes any walk cheap, while a device bound only
     keeps a walk from CROSSING onto an expensive filesystem. `find /big
     -xdev` starts on one and still enumerates all of it. Which of the two
-    offences it answers is decided per root, in judge_root().
+    offenses it answers is decided per root, in judge_root().
     """
     return _scan_bounds(profile, argv)[1]
 
@@ -2264,7 +2264,7 @@ def _scan_bounds(profile, argv):
                     if expr == "0":
                         continue
                     # `-` is the short separator and `,` the long one; the
-                    # span parser knows only the comma, so normalise.
+                    # span parser knows only the comma, so normalize.
                     _apply_depth(_depth_span(profile, expr.replace("-", ",")))
         if cl_letters and cl_vflag is not None:
             # A DEPTH flag reached inside a cluster is still a bound:
@@ -2730,7 +2730,7 @@ def containing_mount(path, mounts):
 
 def judge_root(path, mounts, policy, device_bound=False, depth=None,
                honor_scope=True, cheap=()):
-    """offending_mount(), minus the offences a bound makes impossible.
+    """offending_mount(), minus the offenses a bound makes impossible.
 
     `honor_scope=False` asks Layer 2's question, not Layer 1's (ADR-0040). A
     root at least `unscoped_depth` below an expensive mount point is scoped
@@ -2753,7 +2753,7 @@ def judge_root(path, mounts, policy, device_bound=False, depth=None,
     The two reasons are not equally answerable. `descends_into` says the walk
     STARTS somewhere cheap and will cross onto an expensive mount, which is
     exactly what `-xdev` prevents -- so with a device bound there is no
-    offence to report. `at_or_near_root` says the walk starts ON the expensive
+    offense to report. `at_or_near_root` says the walk starts ON the expensive
     mount, and no device flag helps: `find /big -xdev` still enumerates the
     whole mount.
 

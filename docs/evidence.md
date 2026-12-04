@@ -46,13 +46,13 @@ the ADR it bears on.
 | 0008 Hook shells are a config list, required vs best-effort | Login-shell and live-process shell censuses; startup-file probes per shell |
 | 0009 PSI corroborates, does not gate | Differenced PSI per uid against a live process table; counter-by-counter blindness table; full-table classification count; the trail reading behind the alerting split |
 | 0010 `opaque_traversal` names unmodelled tools | The first trail reading, by verdict and tool |
-| 0011 Layer 2 reads stdin from /proc | `ugrep` stdin behaviour by version; fd/0 device probes; per-process `stat` cost |
+| 0011 Layer 2 reads stdin from /proc | `ugrep` stdin behavior by version; fd/0 device probes; per-process `stat` cost |
 | 0012 Audit trail root-writable-only, readable (narrowed by 0025: by one site-named group) | Audit directory mode as deployed, and who could read it |
 | 0013 Site configuration is compiled at build time, not read at run time (narrowed by 0027: the uninstall refuses another configuration) | n/a: structural |
 | 0014 The generic tree carries decisions, not site evidence | n/a: structural |
 | 0015 Node code is POSIX `sh` or stdlib-only Python 3.9, and the shim is the `sh` part | `sh` versus `python3 -S` start cost; the budget history against load |
 | 0016 A mount's class defaults from remoteness, is overridden per mount in site config, and is measured only out of band | n/a: design discussion |
-| 0017 The reaper's timer slot is site configuration chosen against the live schedule of the target node | Timer census at a reference deployment: the neighbours, their accuracy and delay settings, and the slot chosen |
+| 0017 The reaper's timer slot is site configuration chosen against the live schedule of the target node | Timer census at a reference deployment: the neighbors, their accuracy and delay settings, and the slot chosen |
 | 0018 The fork-free rule is the fast path's; the guarded path pays one documented fork to read the mount table | Guarded-path timing with the trusted `awk` against the pure-`sh` reader on a reference deployment's mount table; the clone and program counts under `strace` are tool facts and live in the test |
 | 0019 The reconcile reports an uncovered mount when its state changes, not on every poll (narrowed by 0030: a standing mount is re-asserted on a slow cadence) | n/a: design discussion, prompted by the owner's reading of the first deployment plan |
 | 0020 `opaque_traversal` names a process blocked at two consecutive polls, not one | A predecessor's report-only trail over several days at a reference deployment: distinct processes per verdict, and what the `opaque_traversal` rows were |

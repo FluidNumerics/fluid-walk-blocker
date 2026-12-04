@@ -45,7 +45,7 @@ def node_dir():
 
 
 def license_file():
-    """The licence, shipped in the payload: BSD-3 clause 1 requires the
+    """The license, shipped in the payload: BSD-3 clause 1 requires the
     notice and terms to travel with a redistribution, and copying the
     payload onto a node is one."""
     return _first_existing(

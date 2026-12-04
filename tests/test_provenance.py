@@ -32,7 +32,7 @@ CONFIG_C = b'schema_version = 1\n[site]\ndisplay_name = "third"\n'
 
 
 def _git(repo, *args, **kw):
-    """Run git with the ambient environment neutralised.
+    """Run git with the ambient environment neutralized.
 
     A CI container has no global git identity and may have no default branch
     name, so both are supplied on every call rather than written into a config

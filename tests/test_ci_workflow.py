@@ -196,7 +196,7 @@ def test_the_report_only_job_is_not_a_required_gate_by_accident():
     assert measure is not None, "the measure job is gone"
     assert measure.get("continue-on-error") is True, (
         "measure is no longer continue-on-error. It is a measurement campaign "
-        "on an uncharacterised runner, and a gate that flakes trains people to "
+        "on an uncharacterized runner, and a gate that flakes trains people to "
         "re-run CI until it is green")
     # The docstring above claims two properties, so assert both. A name or a
     # docstring promising coverage the assertions do not provide is the defect
@@ -282,25 +282,25 @@ def test_the_matrix_reaches_the_newest_interpreters():
         "what a workstation resolves; both ends are load-bearing" % versions)
 
 
-def test_one_row_runs_the_banner_tests_with_colour_forced():
-    """The CI oracle for the autouse colour fixture in tests/conftest.py
-    (issue #93). Only 3.14 argparse colours `--help`, and with output
+def test_one_row_runs_the_banner_tests_with_color_forced():
+    """The CI oracle for the autouse color fixture in tests/conftest.py
+    (issue #93). Only 3.14 argparse colors `--help`, and with output
     captured (no tty) only when the environment forces it, so without this
     step deleting the fixture fails no CI run. FORCE_COLOR is pinned in
     runuser's `env` list, beside everything else the child runs under: set
     on the step instead, it would reach the tests only as far as runuser,
     PAM and login.defs pass it through, and a step whose tests ran
-    uncoloured would pass vacuously."""
+    uncolored would pass vacuously."""
     steps = [s for s in _steps("test") if "FORCE_COLOR" in _text(s)]
     assert len(steps) == 1, (
-        "expected exactly one step in the test job that forces colour, found "
+        "expected exactly one step in the test job that forces color, found "
         "%d" % len(steps))
     step = steps[0]
     condition = " ".join(str(step.get("if", "")).split())
     if condition.startswith("${{") and condition.endswith("}}"):
         condition = condition[3:-2].strip()
     assert condition == "matrix.python-version == '3.14'", (
-        "the forced-colour step is not keyed to the 3.14 row alone: %r"
+        "the forced-color step is not keyed to the 3.14 row alone: %r"
         % step.get("if"))
     # Read the body as bash would: continuations joined, comments dropped.
     # It must be one command, `runuser -u ciuser -- env`, then NAME=value
@@ -324,20 +324,20 @@ def test_one_row_runs_the_banner_tests_with_colour_forced():
         if raw:
             commands.append(raw)
     assert len(commands) == 1, (
-        "the forced-colour step must be one command, found %d: %r"
+        "the forced-color step must be one command, found %d: %r"
         % (len(commands), commands))
     raw = commands[0]
     operators = [w for w in raw if set(w) <= set(";&|()<>")]
     assert not operators, (
-        "the forced-colour step chains or redirects with %r" % operators)
+        "the forced-color step chains or redirects with %r" % operators)
     substitutions = [w for w in raw if "`" in w or "$(" in w]
     assert not substitutions, (
-        "the forced-colour step runs a command substitution: %r"
+        "the forced-color step runs a command substitution: %r"
         % substitutions)
     words = shlex.split(" ".join(raw))
     head = ["runuser", "-u", "ciuser", "--", "env"]
     assert words[:len(head)] == head, (
-        "the forced-colour step does not start `%s`: %r"
+        "the forced-color step does not start `%s`: %r"
         % (" ".join(head), words[:len(head)]))
     rest = words[len(head):]
     env_list = []
@@ -356,4 +356,4 @@ def test_one_row_runs_the_banner_tests_with_colour_forced():
         "runuser's env list sets a variable that outranks FORCE_COLOR: %r"
         % names)
     assert "tests/test_banner.py" in rest, (
-        "the forced-colour step does not run the banner tests")
+        "the forced-color step does not run the banner tests")

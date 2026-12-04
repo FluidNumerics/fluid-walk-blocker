@@ -55,7 +55,7 @@ TOKENS = (KEY, "@@UNSCOPED_DEPTH@@")
 # The forms this project uses, each with the offset from `unscoped_depth` of
 # the shallowest root it advertises as allowed. Zero is correct. The non-zero
 # entries are the two wordings that were actually wrong, kept so the parser
-# RECOGNISES them and reports the number they mean, rather than failing as if
+# RECOGNIZES them and reports the number they mean, rather than failing as if
 # they were unknown.
 # What counts as naming the key. A BARE DIGIT is deliberately absent: this
 # parser reads SOURCE prose, where the number is per-site and a sentence
@@ -217,7 +217,7 @@ def test_a_bare_mention_of_the_key_is_not_a_claim_and_is_left_alone():
 
 def test_the_parser_reads_the_two_wordings_that_were_wrong():
     """Both are real: the refusal said the first until #43, and the schema
-    said the second until #44. The parser has to RECOGNISE them, not merely
+    said the second until #44. The parser has to RECOGNIZE them, not merely
     fail on them, or the failure message cannot say what the text means."""
     assert _advertised_offset(
         "start deeper than `[filesystems].unscoped_depth` components below the "

@@ -600,7 +600,7 @@ sg_audit_emit() {
     # installer reports it.
     #
     # FOUR forks by now, not one: $SG_DATE, id, awk and logger. Worth stating
-    # accurately, because this path's cost is the thing anyone analysing it
+    # accurately, because this path's cost is the thing anyone analyzing it
     # starts from -- and it is still the right trade, since every caller of
     # this function is already off the fast path. The FAST path is what must
     # stay fork-free, and it is: that is the whole argument for sh over
@@ -1100,7 +1100,7 @@ if [ "$sg_always" -eq 0 ]; then
     #   grep -d recurse -d skip  no output
     #   grep -d skip -r          descends
     #   grep -rd skip            no output   (cluster: -r then -d skip)
-    #   rgrep -d skip            no output   (rgrep is grep -r, and honours it)
+    #   rgrep -d skip            no output   (rgrep is grep -r, and honors it)
     # Breaking on the first -r refused commands that walk nothing, which on an
     # advisory layer is the failure that teaches people to alias around it.
     #
@@ -1743,7 +1743,7 @@ sg_expensive=''
 sg_classify() {
     # sg_classify SOURCE MOUNTPOINT FSTYPE OPTIONS -- sets sg_class to
     # `expensive` or `cheap`. The sh twin of classify_mount(); the awk reader
-    # below carries the same tiers inline. MOUNTPOINT arrives normalised.
+    # below carries the same tiers inline. MOUNTPOINT arrives normalized.
     sg_class=''
     for sg_cl_o in $SG_MOUNT_OVERRIDES; do
         if [ "${sg_cl_o%%=*}" = "$2" ]; then
@@ -1879,8 +1879,8 @@ sg_load_mounts() {
     return 0
 }
 
-# Verdict slots, set once by the first offence found. sg_allow is the depth
-# ceiling that applies to that offence, resolved by sg_judge and read by both
+# Verdict slots, set once by the first offense found. sg_allow is the depth
+# ceiling that applies to that offense, resolved by sg_judge and read by both
 # the verdict and the refusal text; the default matters only if the message is
 # ever reached without a judgement, which nothing does today.
 sg_allow=$SG_MAXDEPTH
@@ -2206,7 +2206,7 @@ fi
 # that, and would not survive it loudly.
 sg_rootscan() {
     # One pass over argv, charging every path operand it finds. Self-
-    # initialising, because it is run TWICE for the profiles that need it and
+    # initializing, because it is run TWICE for the profiles that need it and
     # "remember to reset the state between passes" is not a discipline worth
     # depending on -- every latch it sets is cleared here, in one place.
     sg_nroots=0

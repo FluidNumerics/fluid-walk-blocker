@@ -1,6 +1,7 @@
 # ADR-0001: Two layers, and only one of them enforces
 
 **Status:** accepted, 2026-09-16
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0001 — see `docs/evidence.md`
 
 ## Context
@@ -90,8 +91,8 @@ precisely why it cannot be evaded by changing how the process gets there.
 
 - The docstrings must say Layer 1 is bypassable. A guardrail described as a
   sandbox invites reliance it cannot support, and the first person to discover
-  otherwise will reasonably conclude the whole thing is theatre.
-- Layer 2 needs a signal that does not depend on recognising a program by
+  otherwise will reasonably conclude the whole thing is theater.
+- Layer 2 needs a signal that does not depend on recognizing a program by
   name. See ADR-0002.
 - Aggregate fan-out gets an explicit verdict (`fanout_traversal`) rather than
   being left to per-invocation rules that are arithmetically defeatable by

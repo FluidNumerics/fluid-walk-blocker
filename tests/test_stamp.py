@@ -1,6 +1,6 @@
 """Marker-line stamping: the grammar, the two emitters, the shape guard, and
 the two failure classes (stale, missing) that the predecessor's version
-stamper had and this generalisation keeps.
+stamper had and this generalization keeps.
 
 Every value here is a fixture; none is a site's (ADR-0014).
 """

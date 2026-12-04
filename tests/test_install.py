@@ -660,7 +660,7 @@ def test_version_reflects_a_different_stamped_value(tmp_path):
     assert result.stdout.endswith("\nwalk-blocker 9.8.7\n"), result.stdout
 
 
-def test_dry_run_is_refused_in_the_modes_that_cannot_honour_it(tmp_path):
+def test_dry_run_is_refused_in_the_modes_that_cannot_honor_it(tmp_path):
     """Refused, not ignored, and this is the whole point of the pair.
 
     `--dry-run` is parsed before the mode is known, so it is syntactically
@@ -684,7 +684,7 @@ def test_dry_run_is_refused_in_the_modes_that_cannot_honour_it(tmp_path):
     assert "--relink has no dry run" in result.stderr
 
 
-def test_dry_run_is_still_honoured_by_the_system_arm(tmp_path):
+def test_dry_run_is_still_honored_by_the_system_arm(tmp_path):
     """The other half: the refusal above must not have taken the real one."""
     result, layout = run_install(tmp_path, ["--system", "--dry-run"])
     assert result.returncode == 0, result.stderr
@@ -2891,7 +2891,7 @@ def test_a_root_owned_sibling_renamed_into_the_spools_name_is_left_alone(tmp_pat
 
 def test_the_real_spool_renamed_aside_keeps_its_marker(tmp_path):
     """The other half of why the marker works: it moves with the directory,
-    so the real spool is still recognisable wherever it went, and the name
+    so the real spool is still recognizable wherever it went, and the name
     it left is not."""
     layout = _installed(tmp_path)
     aside = tmp_path / "spool.aside"
@@ -3671,11 +3671,11 @@ _SG_REPORT_LINE = re.compile(
 
 def _sg_report_call(line):
     """The call on one line of shell as (action, [arguments]), or None when
-    the line is not in a shape the census recognises.
+    the line is not in a shape the census recognizes.
 
     This is an allowlist, not a parser. The census reads calls by their
     literal name; a call whose name is quoted or escaped is out of its
-    reach, and an unrecognised shape fails the census rather than being
+    reach, and an unrecognized shape fails the census rather than being
     guessed at. So a redirect, an unquoted expansion, a trailing comment, a
     second call on the line, or a continued line is a census failure: its
     only possible error is a false failure on a new call shape, which the
@@ -3694,7 +3694,7 @@ def test_the_short_form_actions_are_every_other_action_install_sh_reports():
     in the long form, or one of SHORT_FORM_ACTIONS, in the short; no
     caller uses the long form for another action (issue #189). Every line
     that names the function is the definition, a comment, or a call in a
-    recognised shape."""
+    recognized shape."""
     lines = [line for line in open(INSTALL_SH).read().splitlines()
              if _SG_REPORT_NAME.search(line)]
     comments = [line for line in lines if line.lstrip().startswith("#")]
@@ -3705,7 +3705,7 @@ def test_the_short_form_actions_are_every_other_action_install_sh_reports():
     calls = []
     for line in code:
         call = _sg_report_call(line)
-        assert call is not None, "unrecognised sg_report call: %r" % line
+        assert call is not None, "unrecognized sg_report call: %r" % line
         calls.append(call)
     # No line is skipped quietly: each is one of the three kinds.
     assert len(lines) == len(definition) + len(calls) + len(comments)

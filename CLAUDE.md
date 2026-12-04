@@ -14,9 +14,9 @@ the node artifacts by `walk-blocker build`. The node never reads
 configuration.
 
 Copyright (c) 2026 Trevor Keller, PhD, under the BSD 3-Clause License. The
-licence travels in the payload, so a node holds the terms beside the code.
+license travels in the payload, so a node holds the terms beside the code.
 What stays out of this tree is a customer's operational facts, not the code
-itself -- see "IP hygiene" below, which is unchanged by the licence.
+itself -- see "IP hygiene" below, which is unchanged by the license.
 
 Read `README.md` first, then `docs/adr/0001` through `0040` in order, then
 `docs/site-config.md` for what a site measures before it can be
@@ -44,7 +44,7 @@ three write nothing, and each dry run names the checks it could not make
 rather than reporting them clean. Do not
 "just check" something with sudo. The installer is written to be run by an
 already-root, authorized operator; that is a property of the artifact, not a
-licence for an agent. See ADR-0004 and ADR-0021.
+license for an agent. See ADR-0004 and ADR-0021.
 
 **No site literal in this tree, ever.** See "IP hygiene" below. This is a
 rule about what the generic tree *is*, not a style preference, and the CI
@@ -63,7 +63,7 @@ Three node-side reads touch the record, and none parses configuration.
 `deploy.py --verify` hashes the installed files against the installed
 `site.lock.json`. That is integrity, not configuration: nothing it reads
 reaches a decision, a path, a threshold or an exit code anywhere else, and a
-record it cannot parse is its own exit code rather than a behaviour.
+record it cannot parse is its own exit code rather than a behavior.
 `deploy.py --uninstall` hashes the installed `site.toml` against the
 `SITE_SHA256` compiled into it, and its one consequence is a refusal, exit 6,
 before any teardown: a payload built from another configuration would tear
@@ -199,7 +199,7 @@ work. Every design choice here affects people who did not ask for it:
 - **The timer slot is config** (`[timer].on_calendar`) **and must be chosen
   against the live schedule of the target node** — `systemctl list-timers
   --all` and the site's cron — never copied from a doc, an example, or
-  another site. Pick a minute and a second no neighbour uses; a per-minute
+  another site. Pick a minute and a second no neighbor uses; a per-minute
   collector makes the second field the only separation left. See ADR-0017.
 - The deployed payload and its audit trail live under `[install].prefix`
   and `[install].spool_dir` on **local disk** — never under a home directory,
@@ -224,7 +224,7 @@ docs, ADRs, comments, commit messages, issue or PR text:
 - site hostnames, cluster names, tailnet names, node names;
 - usernames, uids, gids, account names, engineer or customer names;
 - partition, QoS, account or reservation names;
-- neighbour timer slots, cron lines, or other tenants' unit names;
+- neighbor timer slots, cron lines, or other tenants' unit names;
 - measured figures from a site: inode counts, capacities, PSI percentages,
   CPU-hours, user or core counts, process counts, load averages, timing
   figures as measured;
@@ -261,7 +261,7 @@ because a job skipped by a job-level `if` counts as a *passing* required check
 and a quiet skip there would be a green merge button over a scan that never ran.
 Do not "fix" that failure into a skip. **Since publication a miss is permanent**
 — a literal that lands here is public in every fork and archive, and the
-before-the-push defences are the only ones left.
+before-the-push defenses are the only ones left.
 
 ## Style
 

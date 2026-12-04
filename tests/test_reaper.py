@@ -291,7 +291,7 @@ def test_a_stale_marker_is_reported_by_check_text():
         assert finding.startswith("stale:"), finding
 
 
-def test_the_policy_seams_are_honoured_at_import(tmp_path, monkeypatch):
+def test_the_policy_seams_are_honored_at_import(tmp_path, monkeypatch):
     """`POLICY = Policy.from_env(POLICY_DEFAULTS)` is the audited seam of
     ADR-0013: the compiled defaults stand, and the two `WALK_BLOCKER_*` test
     seams replace what they name, exactly as the shim treats them."""
@@ -2438,7 +2438,7 @@ def test_a_poll_with_no_slice_stalling_still_scans(
     """run() used to return early with "nothing scanned" whenever no slice
     crossed the threshold -- the ordinary state of almost every slice, so
     the early return was the reaper's main failure mode rather than an
-    optimisation. Pinned so it cannot come back."""
+    optimization. Pinned so it cannot come back."""
     cg = tmp_path / "cg"
     write_slice(cg, UID_B, io_full_total=0.0)  # perfectly quiet: zero stall
     write_proc(procfs, 4200, "find",
@@ -2738,7 +2738,7 @@ def test_the_stream_filter_set_is_the_compiled_constant(procfs, mounts_path):
 def test_stream_followers_leave_no_record_beside_one_runaway(
         procfs, mounts_path):
     """The shape of a first weekend's trail at a reference deployment,
-    synthesised: ten `tail -n0 -F` log-followers on homes on the expensive
+    synthesized: ten `tail -n0 -F` log-followers on homes on the expensive
     filesystem, orphaned and wedged in D past budget, beside ONE unmodelled
     tool in the same state that really can walk a tree. The trail must be the
     one line it always contained, asserted as one exact list rather than as

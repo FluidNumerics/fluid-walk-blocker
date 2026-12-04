@@ -39,7 +39,7 @@ find one, say so explicitly — it outranks the underlying parsing question.
 Do not "correct" these without re-measuring on the tool, and saying which
 version:
 
-| Spelling | Behaviour |
+| Spelling | Behavior |
 |---|---|
 | `grep -d`, `-maxdepth`, `-L`, `du -d` | **Last** occurrence wins |
 | `grep --binary`, `du --time`, `fzf --color` | Real options, **not** abbreviations or value-takers |

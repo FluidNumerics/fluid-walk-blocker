@@ -1,6 +1,7 @@
 # ADR-0022: The generic tree is published, and the term half of the gate runs only where the terms are
 
 **Status:** accepted, 2026-09-18
+Its spelling outside `## Context` and quoted text was made American when issue #284 was decided: no wording changed. Nothing moved.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0022 — see `docs/evidence.md`
 
 ## Context
@@ -54,7 +55,7 @@ protected branch here.
 
 ## Decision
 
-The repository is published. The licence is unchanged. Site facts stay out under
+The repository is published. The license is unchanged. Site facts stay out under
 ADR-0014's rule, which is not relaxed and whose cost is now higher: a literal
 that reaches this tree is public permanently.
 
@@ -89,7 +90,7 @@ that named the object would be a map to it.
   the term list stays uncommitted, and a customer-term hit stays unwaivable. The
   one-line waiver remains available to structural patterns only, exactly as
   before.
-- **A skipped job reports as a passing required check.** That forge behaviour is
+- **A skipped job reports as a passing required check.** That forge behavior is
   why the fork pull-request case fails loudly instead of skipping: a quiet skip
   plus a required status check is a green merge button over a scan that never
   ran, which is the precise failure this split exists to prevent. The job-level
@@ -98,7 +99,7 @@ that named the object would be a map to it.
 - **A force-push during review now orphans objects in public.** While the
   repository was private, an object stranded by an amendment was recoverable
   privately and purgeable before anyone outside could reach it. That grace is
-  spent, and the defences that remain do not all act in time to replace it. The
+  spent, and the defenses that remain do not all act in time to replace it. The
   pre-commit hook runs before the commit; the gate runs in CI, on `push` and
   `pull_request`, so it acts before the *merge* and not before the push. Nothing
   in this repository prevents a pushed object from existing — the gate stops a
