@@ -189,7 +189,7 @@ def check_semantics(schema, data):
 
     for path, value in _iter_refs(schema, data, SINK_PATH_REF):
         if os.path.normpath(value) != value:
-            raise ConfigError(path, "path is not canonical (normalises to %r)"
+            raise ConfigError(path, "path is not canonical (normalizes to %r)"
                               % os.path.normpath(value))
         components = value.strip("/").split("/")
         if len(components) < 2 and _generic(path) not in SINGLE_COMPONENT_OK:

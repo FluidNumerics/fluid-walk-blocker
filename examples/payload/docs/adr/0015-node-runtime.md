@@ -70,7 +70,7 @@ matrix exists to catch.
 ## Consequences
 
 **The node Python is written to 3.9.** No `match`, no `X | Y` in annotations,
-no parenthesised context managers, no `tomllib`. The workstation tool under
+no parenthesized context managers, no `tomllib`. The workstation tool under
 `src/walk_blocker/` runs under `uv` and may import third-party packages, but
 is held to 3.9 syntax because one package and one suite run across the whole
 CI matrix (`tomli` stands in for `tomllib`); stdlib-only is the `node/`

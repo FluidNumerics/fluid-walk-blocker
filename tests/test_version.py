@@ -47,7 +47,7 @@ def test_python_m_walk_blocker_answers_version():
 
 def test_license_is_bsd_3_clause_and_names_the_holder():
     """Three numbered clauses and the disclaimer, so a truncated or
-    two-clause licence fails rather than passing as "a BSD licence"."""
+    two-clause license fails rather than passing as "a BSD license"."""
     with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as fh:
         text = fh.read()
     assert text.startswith("BSD 3-Clause License")
@@ -59,7 +59,7 @@ def test_license_is_bsd_3_clause_and_names_the_holder():
     assert "AS IS" in text and "NO EVENT SHALL" in text
 
 
-def test_the_payload_carries_the_licence(tmp_path):
+def test_the_payload_carries_the_license(tmp_path):
     """Clause 1 travels with the redistribution: a node that has the code
     has the terms, beside it, without asking anyone."""
     from walk_blocker import build, paths

@@ -43,7 +43,7 @@ Three things about this deployment are design, not habit:
     the second field as the only separation, which is why the slot carries
     one. Jitter and coalescing (`RandomizedDelaySec`, `AccuracySec`) are
     site config for the same reason: both would walk a chosen slot back
-    into its neighbours.
+    into its neighbors.
 
 3.  The unit's `ExecStartPre` (Layer 1's reconcile) is `-`-prefixed AND
     bounded by `timeout --kill-after`. Layer 2 exists because Layer 1 is
@@ -142,7 +142,7 @@ __version__ = '0.4.0'  # GENERATED from VERSION
 # reads the payload's, the install reads its root-only snapshot's, and both
 # refuse unless the lock names this digest and every payload file hashes to
 # its entry (ADR-0029). It catches a bad copy, not the payload's owner.
-SITE_SHA256 = '387fb1b1059d6f5fdac241cd5d4f1f7ee428d7a43d485b04c8af2666165a1b73'  # GENERATED from SITE_SHA256
+SITE_SHA256 = '261e2421b8543f921b416b8f4bf8ae34203681670adf8ad39dd9665a7936dd94'  # GENERATED from SITE_SHA256
 
 # The payload IS the directory this file is in.
 REPO = os.path.dirname(os.path.abspath(__file__))
@@ -328,7 +328,7 @@ INSTALLED_ENTRIES = ("reaper.py", "search_rules.py", "survey.py", "walk-job",
 #                   order is a list of files under docs/, and every refusal
 #                   names $PREFIX/docs/what-to-run-instead.md
 #   site.toml, site.lock.json   the record of what was built, never an
-#                   input to the guard's BEHAVIOUR (ADR-0013): `cat` them to
+#                   input to the guard's BEHAVIOR (ADR-0013): `cat` them to
 #                   learn what is deployed, and `--verify` hashes the tree
 #                   against the lock. That read decides nothing -- a lock it
 #                   cannot parse is exit 4 and no verdict, which is exactly
@@ -419,7 +419,7 @@ def default_paths():
 def not_a_default(args):
     """Which of the eight paths in `args` is not the compiled literal, or None.
 
-    The last line of defence rather than the first: main() offers no flags,
+    The last line of defense rather than the first: main() offers no flags,
     so reaching this needs a caller inside the module. It stays because "the
     CLI does not accept it" and "the code cannot do it" are different
     guarantees, and the second is the one ADR-0005 claims.
@@ -507,13 +507,13 @@ Description=walk-blocker poll on {display_name}
 [Timer]
 # Chosen at the site against the node's live schedule (see deploy.py).
 OnCalendar={slot}
-# Jitter would walk the chosen slot back into its neighbours, and a
+# Jitter would walk the chosen slot back into its neighbors, and a
 # deterministic timer makes the audit trail correlatable: "did the reaper
 # run during that event?" is a question a smeared timer cannot answer.
 RandomizedDelaySec={randomized_delay}
-# AccuracySec exists so systemd can COALESCE a wakeup with its neighbours;
+# AccuracySec exists so systemd can COALESCE a wakeup with its neighbors;
 # on a node where the point of the slot is to NOT be simultaneous with the
-# neighbours, the default would undo the choice above.
+# neighbors, the default would undo the choice above.
 AccuracySec={accuracy}
 Persistent={persistent}
 
@@ -814,7 +814,7 @@ def system_preview(args, env=None):
     print("# The copies pass --no-preserve=ownership, so every destination inode")
     print("# is root-owned from creation rather than inheriting this directory's")
     print("# owner; the chown above is a reassertion, not the first line of")
-    print("# defence. The install then refuses to write a unit or enable a timer")
+    print("# defense. The install then refuses to write a unit or enable a timer")
     print("# over a payload it could not make root-owned -- the systemd unit")
     print("# runs shim/install.sh as root on every poll. See ADR-0004.")
     print()
@@ -1437,7 +1437,7 @@ SPOOL_FILE_MODE = 0o640
 # A spool carrying a DEFAULT ACL suppresses the umask at file creation, so a
 # file written there can land group-writable whatever umask the writer ran
 # under. The writers set their own modes, so this is the second line of
-# defence -- but an older build's file keeps whatever it was given. The
+# defense -- but an older build's file keeps whatever it was given. The
 # `.tmp`, the `.1` rotation and the relink's `.new` are on the list for that
 # reason: each can be orphaned at the wrong mode.
 # The spool's identity (ADR-0025), named in the style of PAYLOAD_MARKER. A
@@ -1872,7 +1872,7 @@ _REFUSAL_HEADS = {
     "unreadable": "it could not be inspected, and an unverifiable subtree is "
                   "not an empty one",
     "unclassified": "it was refused by the ownership check for a reason this "
-                    "message does not recognise, which is itself worth "
+                    "message does not recognize, which is itself worth "
                     "reporting rather than swallowing",
 }
 
@@ -2193,7 +2193,7 @@ def preflight(args, privileged, out=None):
     the order it makes them -- run from ONE place, by both callers.
 
     `audit_dir_blockers()` makes the argument for one of these checks and it
-    generalises to all of them: a check that lives in only one of the
+    generalizes to all of them: a check that lives in only one of the
     preview and the install re-creates the preview describing a command the
     install then refuses, and two checks that agree today are not a
     guarantee -- one function both call is. Four of these lived in only one
@@ -2999,7 +2999,7 @@ def render_agent_dropin(prefix):
       through PATH, which on the node reaches the shim. The variable is
       undocumented, read from the Claude Code binary (ADR-0036).
 
-    JSON has no comment, so the drop-in is recognised as this installer's by
+    JSON has no comment, so the drop-in is recognized as this installer's by
     its marketplace entry (`agent_dropin_is_ours`).
     """
     settings = {
@@ -3639,7 +3639,7 @@ def _units_are_down(env):
     that from a real failure. Nor can `is-active --quiet`'s exit code: a bus
     error is also non-zero, which would read as "inactive" and replace the
     payload under a live timer. The state WORD is read instead, and anything
-    unrecognised aborts -- indeterminate is not inactive.
+    unrecognized aborts -- indeterminate is not inactive.
 
     Inactive is not disabled. A partial `disable --now` failure leaves the
     unit stopped with its enablement symlink intact -- armed again at the
@@ -3831,7 +3831,7 @@ def system_execute(args, env=None):
             # file to the source's owner, which opens a window the
             # reassertion below cannot close: an already-open descriptor
             # keeps its access across a later chown or chmod. The chown and
-            # the check stay as the second and third lines of defence.
+            # the check stay as the second and third lines of defense.
             run(["cp", "-a", "--no-preserve=ownership", source, target],
                 dry_run=args.dry_run, env=env)
         else:
@@ -4563,7 +4563,7 @@ def present_under(prefix):
 
     Only those: the prefix's own root may hold files this install did not
     create, including the `bin/` symlink farm the reconcile rebuilds, so
-    walking it would report a neighbour's file as drift.
+    walking it would report a neighbor's file as drift.
     """
     found = set()
     for rel, is_dir, _mode in PAYLOAD_SOURCES:
@@ -4662,7 +4662,7 @@ def read_installed_lock(prefix):
 def system_verify(args, out=None):
     """Compare the installed tree against the record it was built from.
 
-    Reads the record; takes no behaviour from it. Nothing here decides, writes,
+    Reads the record; takes no behavior from it. Nothing here decides, writes,
     repairs or changes an exit code elsewhere, so ADR-0013's rule that the node
     has no configuration parser is untouched in the part that matters: the
     reaper's rejected JSON reader was rejected because its parse failure had no

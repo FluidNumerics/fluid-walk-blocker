@@ -164,7 +164,7 @@ default in either direction.
 Keys: `[filesystems].maxdepth_allowed`, `depth_allowance_max`,
 `[[filesystems.mounts]].maxdepth`. Decision record: ADR-0007.
 
-A per-mount `maxdepth` authorises a bounded walk deeper than the global
+A per-mount `maxdepth` authorizes a bounded walk deeper than the global
 ceiling on that mount alone. The natural first draft of the measurement —
 an unbounded `find` per root to see how big things are — is the incident
 this tree exists to prevent, run in the name of preventing it. The method
@@ -192,7 +192,7 @@ below is the bar; the figures it produces are yours.
    hit, gives the shape of the risk before any full count.
 5. **Measure the content-reading tool before `find`.** The allowance is
    tool-agnostic, and `rg --max-depth` is the content-reading tool the
-   refusal text itself recommends. What a raise authorises is not only a
+   refusal text itself recommends. What a raise authorizes is not only a
    metadata walk but a multi-threaded read of every byte one level deeper,
    on the login node, with no wall-clock bound. Time that first.
 
@@ -240,14 +240,14 @@ it. The slot in the example is fictional; copying it is the failure mode.
 1. As root, `systemctl list-timers --all`. For every account on the node,
    `systemctl --user list-timers` (a per-user manager's timers are
    invisible from the system manager). Add the site's cron.
-2. Pick a minute **and** a second that no calendar neighbour uses. A
+2. Pick a minute **and** a second that no calendar neighbor uses. A
    per-minute collector makes the second field the only separation left.
 3. Note the monotonic timers (`OnUnitActiveSec` and relatives): they drift
    and cannot be dodged by a slot. Record which exist and accept the
    overlap knowingly.
 4. Leave `randomized_delay_sec` at zero unless the schedule has no clear
    slot — jitter undoes a chosen one — and keep `accuracy_sec` tight so the
-   timer fires where it was aimed rather than coalescing onto a neighbour.
+   timer fires where it was aimed rather than coalescing onto a neighbor.
 5. `validate` computes the floor for `timeout_start_sec` from the relink
    and kill budgets and refuses a value below it, so systemd never cuts a
    poll off mid-kill. It also passes the expression to

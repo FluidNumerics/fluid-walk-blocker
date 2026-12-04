@@ -31,7 +31,7 @@ Conventions (delete this comment in a real ADR):
   request it came from, and that nothing moved, without the words
   "amended when issue #N was decided" or "corrected" (ADR-0023).
 - Decisions, not evidence (ADR-0014). No hostnames, usernames, uids,
-  partition or QoS names, customer or engineer names, neighbour timers,
+  partition or QoS names, customer or engineer names, neighbor timers,
   inode counts, capacities, percentages, user or core counts, vendor build
   strings, or dates of on-node measurements. Where a decision rests on a
   measurement, say the class of measurement and write "measured at a

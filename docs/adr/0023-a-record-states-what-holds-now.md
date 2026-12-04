@@ -39,13 +39,13 @@ Four alternatives were considered.
 live directory showing only what holds. Its strongest form is that a reader
 scanning a directory should not have to open a file to learn it is historical.
 It was rejected on the evidence: every narrowing in this corpus is clause-level,
-and no record is wholly superseded. Externalising would retire seven records
+and no record is wholly superseded. Externalizing would retire seven records
 that are substantially current because one clause in each was narrowed, and it
 would break the dense numbering the corpus relies on.
 
 **Leave the convention and keep patching per file**, as the flag-removal pull
 request did. Its strongest form is that eight clauses is a small number and a
-rule generalised from one case is a rule invented ahead of its evidence. It was
+rule generalized from one case is a rule invented ahead of its evidence. It was
 rejected because the cost is paid by every future narrowing, and because the
 inconsistency is itself the defect: ADR-0008 already carries its superseded
 wording in one shape while seven other records carry theirs in another.
@@ -99,7 +99,7 @@ full — are a named list of narrowing pairs in that test, each with its reason,
 so that an exemption is countable and has to be argued for rather than
 absorbed by a looser matcher.
 
-This record is the licence for editing the bodies of accepted records, and it
+This record is the license for editing the bodies of accepted records, and it
 exists before any of them is edited. Each such edit is a verbatim move of the
 superseded wording plus the minimal correction that makes the vacated sentence
 true, and nothing else — no rewording, no re-wrapping, no tidying in passing.
@@ -112,7 +112,7 @@ reads that line, not the edit, so review alone catches a correction made
 without one, or with one the test cannot read: worded without "corrected", or
 placed outside the Status block.
 
-The licence covers one edit more, which is neither a move nor a correction:
+The license covers one edit more, which is neither a move nor a correction:
 an edit that only adds text to a record's `## Decision` or `## Consequences`
 — a new sentence or bullet, with nothing in the record replaced. It moves
 nothing, because nothing is superseded. It is still an edit to an accepted
@@ -125,7 +125,7 @@ nor "corrected", which is reserved for the note above.
 
 - **ADR-0018 rejected "edit ADR-0015's Decision in place" and that ground still
   holds.** It cited `docs/adr/TEMPLATE.md`, and the reason underneath it — that
-  the history of what was claimed stays readable — is honoured here rather than
+  the history of what was claimed stays readable — is honored here rather than
   overturned. What changes is where that history lives: a named section in the
   same file instead of the sentence's original position. ADR-0018 is not
   narrowed by this record and its own wording is unchanged.
@@ -148,7 +148,7 @@ nor "corrected", which is reserved for the note above.
   which is why the section is keyed on a record holding superseded wording
   rather than on something narrowing it. The tests, not a count kept here,
   say which records carry the section.
-- **A "verbatim" move is not checkable by the test.** The comparison normalises
+- **A "verbatim" move is not checkable by the test.** The comparison normalizes
   whitespace and strips emphasis and code spans, so a move that silently
   re-wraps a line or drops a backtick passes. Review is the only thing that
   catches it, which is why the move is specified as verbatim rather than as
@@ -200,7 +200,7 @@ and leaves the list to the tests.
 
 Amended when issue #199 was decided. The Decision above read:
 
-> This record is the licence for editing the bodies of accepted records, and it
+> This record is the license for editing the bodies of accepted records, and it
 > exists before any of them is edited. Each such edit is a verbatim move of the
 > superseded wording plus the minimal correction that makes the vacated sentence
 > true, and nothing else — no rewording, no re-wrapping, no tidying in passing.

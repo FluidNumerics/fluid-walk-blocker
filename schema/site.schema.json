@@ -589,7 +589,7 @@
           "type": "integer",
           "minimum": 2,
           "default": 4,
-          "description": "How many concurrent traversals under one effective parent count as a fan-out finding, the shape of a parallelised walk."
+          "description": "How many concurrent traversals under one effective parent count as a fan-out finding, the shape of a parallelized walk."
         },
         "io_stall_fraction": {
           "type": "number",
@@ -658,7 +658,7 @@
         "on_calendar": {
           "type": "string",
           "pattern": "^[A-Za-z0-9*,:/. -]+$",
-          "description": "The `OnCalendar=` expression. Survey the live schedule first (`systemctl list-timers --all` as root, and every account's `systemctl --user list-timers`) and pick a minute AND a second clear of every neighbour; a per-minute collector leaves the second field as the only separation. Checked with `systemd-analyze calendar` at build when available."
+          "description": "The `OnCalendar=` expression. Survey the live schedule first (`systemctl list-timers --all` as root, and every account's `systemctl --user list-timers`) and pick a minute AND a second clear of every neighbor; a per-minute collector leaves the second field as the only separation. Checked with `systemd-analyze calendar` at build when available."
         },
         "randomized_delay_sec": {
           "type": "integer",
@@ -670,7 +670,7 @@
           "type": "string",
           "pattern": "^[0-9]+(s|min|ms)$",
           "default": "1s",
-          "description": "`AccuracySec=`. Tight by default so the timer fires in the slot that was chosen rather than coalescing onto a neighbour."
+          "description": "`AccuracySec=`. Tight by default so the timer fires in the slot that was chosen rather than coalescing onto a neighbor."
         },
         "persistent": {
           "type": "boolean",

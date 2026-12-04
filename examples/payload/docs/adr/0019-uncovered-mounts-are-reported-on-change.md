@@ -23,7 +23,7 @@ poll, indefinitely, and a line that repeats identically trains its readers
 to filter the tag — which is the failure ADR-0001 describes for an advisory
 guard, arriving in the journal instead. Notice priority made the repetition
 bearable only by hiding it below the `-p warning` filter the operating
-guide suggests, and a report whose only defence is that nobody reads it is
+guide suggests, and a report whose only defense is that nobody reads it is
 not a report. The operating guide's own instruction, "filter them out with
 `-p warning`", was the symptom.
 

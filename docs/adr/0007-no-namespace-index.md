@@ -185,7 +185,7 @@ written with the schema rather than with this record; the bar is here:
   cap hit, supplies the shape of the risk.
 - **Measure the content-reading tool before `find`.** The allowance is
   tool-agnostic, and `rg --max-depth` is the content-reading tool this tree's
-  own refusal text recommends in place of `grep -r`. What a raise authorises is
+  own refusal text recommends in place of `grep -r`. What a raise authorizes is
   not merely a metadata walk but a multi-threaded read of every byte one level
   deeper, on the login node, with no wall-clock bound.
 

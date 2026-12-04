@@ -58,7 +58,7 @@ _ORDERED = re.compile(r"^ {0,3}(\d+)[.)](?:\s|$)")
 
 
 def _is_prose(line, mid_paragraph):
-    """A line the wrapper may join to its neighbours and re-break."""
+    """A line the wrapper may join to its neighbors and re-break."""
     if not line.strip():
         return False
     if any(rx.match(line) for rx in _VERBATIM):
@@ -196,7 +196,7 @@ def human_count(n):
     return str(n)
 
 
-def _normalised(path):
+def _normalized(path):
     return path.rstrip("/") or "/"
 
 
@@ -205,7 +205,7 @@ def mount_rows(policy, site):
     build is byte-stable (the same order `shim.mount_overrides` uses)."""
     recorded = {}
     for entry in shim._site_data(site)["filesystems"]["mounts"]:
-        recorded[_normalised(entry["path"])] = entry
+        recorded[_normalized(entry["path"])] = entry
     rows = []
     for path in sorted(policy.mounts):
         cls, maxdepth = policy.mounts[path]
@@ -213,7 +213,7 @@ def mount_rows(policy, site):
             depth = str(maxdepth if maxdepth is not None else policy.maxdepth_allowed)
         else:
             depth = "not bounded (cheap)"
-        entry = recorded.get(_normalised(path), {})
+        entry = recorded.get(_normalized(path), {})
         facts = []
         if "inodes_used" in entry:
             facts.append("%s inodes in use" % human_count(entry["inodes_used"]))

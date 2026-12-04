@@ -38,7 +38,7 @@ EXCLUDES = re.compile(
 QUALIFIED = re.compile(r"mode\s+bits|\bACLs?\b")
 
 # A list item or a table row is its own claim: joined to the line before, a
-# qualifier in a neighbouring bullet or row would vouch for it.
+# qualifier in a neighboring bullet or row would vouch for it.
 ITEM_START = re.compile(r"^(?:[-*+]|\d+\.|\|)\s")
 
 

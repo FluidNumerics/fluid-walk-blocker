@@ -1,0 +1,2 @@
+# Literal strings spell-us never reports or rewrites (american-spelling skill).
+--colour   # grep and ugrep accept --colour and --colours as real flags

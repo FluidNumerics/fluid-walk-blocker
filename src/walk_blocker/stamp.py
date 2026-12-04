@@ -34,7 +34,7 @@ The value is emitted per the target language, `kind`:
   any of those. Anything else is a build error.
 * `sh`: a single-quoted literal. Strings and numbers are emitted as-is; bools
   as `true`/`false`, the TOML spelling. A value containing `'`, `\\` or a
-  newline is refused -- the predecessor's version-shape guard, generalised:
+  newline is refused -- the predecessor's version-shape guard, generalized:
   nothing may be able to end the quote it is emitted inside.
 
 Two failure classes, both fatal, from the predecessor:

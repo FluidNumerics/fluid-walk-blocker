@@ -184,7 +184,7 @@ stream_filters = ["tail"]
 #   - as root:            systemctl list-timers --all
 #   - for EVERY account:  systemctl --user list-timers
 #   - and the site's cron.
-# Pick a minute AND a second that no calendar neighbour uses; a per-minute
+# Pick a minute AND a second that no calendar neighbor uses; a per-minute
 # collector leaves the second field as the only separation. Monotonic timers
 # (OnUnitActiveSec and friends) drift and cannot be dodged by a slot -- note
 # which ones exist and accept the overlap knowingly.

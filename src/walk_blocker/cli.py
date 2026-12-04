@@ -29,7 +29,7 @@ def _load_site_or_exit(path):
     try:
         return config.load_site(path)
     except config.LOAD_ERRORS as exc:
-        # sys.stderr looked up per call, so a redirected stream is honoured.
+        # sys.stderr looked up per call, so a redirected stream is honored.
         sys.stderr.write(config.describe_load_error(path, exc) + "\n")
     return None
 

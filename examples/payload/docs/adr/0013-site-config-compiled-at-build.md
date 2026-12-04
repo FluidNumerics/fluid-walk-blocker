@@ -142,7 +142,7 @@ Narrowed by ADR-0027. The Decision above read:
 
 > The payload carries `site.toml` and `site.lock.json` — schema version, tool version, `VERSION`, the config hash and a hash per emitted file; no timestamp and no hostname, so two builds of the same inputs are byte-identical — as a record, not as an input.
 
-The record is still no input to behaviour, but the uninstall's refusal is a
+The record is still no input to behavior, but the uninstall's refusal is a
 consequence of it: the installed `site.toml` must hash to the digest compiled
 into the payload that would tear it down.
 

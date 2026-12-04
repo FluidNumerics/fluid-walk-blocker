@@ -91,8 +91,8 @@ def fixture_home(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_forced_colour(monkeypatch):
-    """From 3.14 argparse colours `--help` when the environment forces it,
+def no_forced_color(monkeypatch):
+    """From 3.14 argparse colors `--help` when the environment forces it,
     tty or not, so a child that inherits FORCE_COLOR prints an escape before
     `usage: `. Global, and on os.environ rather than per subprocess call, so
     a test added later that captures a tool's text inherits it without

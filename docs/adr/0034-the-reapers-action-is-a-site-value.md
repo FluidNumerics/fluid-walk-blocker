@@ -44,7 +44,7 @@ The alternatives, in their strongest form:
 - **Have `deploy.py` read the installed unit and preserve its `ExecStart`.**
   The decision would survive a redeploy without becoming a config value.
   Rejected: that is a node-side read of installed state that reaches a
-  behaviour, the shape ADR-0013 rules out, and it would make the preview
+  behavior, the shape ADR-0013 rules out, and it would make the preview
   depend on what happens to be installed rather than on the payload.
 - **A `deploy.py --system --kill` flag.** The root operator decides at
   install time. Rejected on ADR-0005's reasoning: a decision passed as a

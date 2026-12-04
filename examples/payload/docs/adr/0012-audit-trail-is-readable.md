@@ -87,8 +87,8 @@ somebody's deliberate decision and not this installer's to revoke.
   several distinct things and they do not share a remedy — a `chown` does
   nothing for a mode, a `chmod` does nothing for a symlink leaving the tree.
   Each class gets a true sentence and a command that works, or no command where
-  there is no correct one. An unrecognised reason still refuses, and says it
-  could not characterise the finding rather than guessing.
+  there is no correct one. An unrecognized reason still refuses, and says it
+  could not characterize the finding rather than guessing.
 - **`main` moving is not the node moving.** This decision takes effect on a
   node at its next deploy, not at merge. Until then that node's trail stays
   unreadable and every reading that depends on it stays blocked.

@@ -286,7 +286,7 @@ def test_the_hatch_in_the_hooks_environment_asks(hook):
                    {"WALK_BLOCKER_UNSCOPED": "1"}) is None
 
 
-def test_the_shims_test_seams_are_not_honoured(hook):
+def test_the_shims_test_seams_are_not_honored(hook):
     """A decision is not a journal record, so an unaudited seam that could
     loosen it is not read (ADR-0036)."""
     payload = bash("find /scratch -name x")

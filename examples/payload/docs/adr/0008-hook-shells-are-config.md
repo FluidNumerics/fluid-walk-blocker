@@ -125,7 +125,7 @@ absence is ordinary. Do not soften one to match the other.
 
 - **Block content and verification are per shell; file mechanics are shared.**
   `prepend_block()`, `strip_block()` and `require_plain_hook_file()` are
-  parameterised over *which file*, because the one-time `.walk-blocker.orig`
+  parameterized over *which file*, because the one-time `.walk-blocker.orig`
   backup (written on first install, never overwritten by a later reconcile),
   the mktemp/chmod/mv race-avoidance, and the symlink and ownership refusals do
   not depend on which shell reads the result. The block text and its verify

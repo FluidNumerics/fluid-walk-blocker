@@ -48,7 +48,7 @@ jobs:
 
       # enable-cache defaulted to false through v4 and is auto from v5 on,
       # which turns the cache on for these GitHub-hosted jobs. Stating
-      # false keeps v4's behaviour: no job saves or restores a uv cache.
+      # false keeps v4's behavior: no job saves or restores a uv cache.
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
@@ -67,9 +67,9 @@ jobs:
             UV_PYTHON_INSTALL_DIR=/home/ciuser/.local/share/uv/python \
             uv run --group dev pytest tests/ -q
 
-      - name: Run the banner tests with colour forced (3.14 only)
-        # The oracle for the colour fixture in tests/conftest.py (issue #93).
-        # From 3.14 argparse colours `--help` when FORCE_COLOR is set, tty or
+      - name: Run the banner tests with color forced (3.14 only)
+        # The oracle for the color fixture in tests/conftest.py (issue #93).
+        # From 3.14 argparse colors `--help` when FORCE_COLOR is set, tty or
         # not; before 3.14 it never does, so no other row can see the fixture
         # go missing. FORCE_COLOR goes in the `env` list beside everything
         # else the child runs under: runuser keeps most of the caller's
@@ -158,7 +158,7 @@ jobs:
                "See tools/README-ip-gate.md."
           exit 3
 
-      - name: Materialise the customer term list
+      - name: Materialize the customer term list
         id: terms
         env:
           FORBIDDEN_TERMS: ${{ secrets.FORBIDDEN_TERMS }}
@@ -214,7 +214,7 @@ jobs:
           ! grep '@@' examples/payload/docs/what-to-run-instead.md
 
   # Report-only, on purpose. A GitHub runner is a machine class nobody has
-  # characterised: the budgets a site records are calibrated against its own
+  # characterized: the budgets a site records are calibrated against its own
   # node -- its load, its mount table -- and a ceiling chosen blind for this
   # runner would be a guess dressed as a gate. A gate that flakes trains
   # people to re-run CI until it is green, which is worse than no gate in a

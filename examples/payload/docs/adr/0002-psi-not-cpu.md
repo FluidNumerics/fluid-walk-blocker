@@ -7,7 +7,7 @@ The clause "it gates scanning, not reporting" is narrowed by ADR-0009 and is rec
 ## Context
 
 A colleague surfaced two mature projects aimed at exactly this problem —
-managing user behaviour on shared HPC login nodes via cgroups. They were
+managing user behavior on shared HPC login nodes via cgroups. They were
 evaluated before building anything. The lead changed this layer's design even
 though neither tool was adopted, which makes it the most valuable single
 contribution to the investigation.

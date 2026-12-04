@@ -395,7 +395,7 @@ def test_a_run_with_too_few_usable_pairs_fails_as_unmeasurable(guard):
     """A machine too busy to measure on must produce an error, not a median of
     whatever survived. The threshold is set to -1 rather than 0 because a pair
     whose two baselines read *identically* has 0.0 % drift and would otherwise
-    survive, which is not the behaviour under test."""
+    survive, which is not the behavior under test."""
     r = run_measure(["--against", guard, guard, "1", "3", "1.5"],
                     env={"WALK_BLOCKER_MEASURE_DRIFT_PCT": "-1"})
     # 3, not the gate failure's 1: a caller reading only the status must be

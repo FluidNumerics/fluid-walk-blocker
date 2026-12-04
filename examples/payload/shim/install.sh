@@ -143,7 +143,7 @@ done
 # so it fell to the unknown-argument arm above. `--uninstall --dry-run`
 # arrived with issue #219: it previews the hook files the teardown would
 # change, through the very functions the teardown decides with, and is
-# honoured rather than ignored -- see uninstall_preview().
+# honored rather than ignored -- see uninstall_preview().
 if [ "$WILL_WRITE" -eq 0 ] && [ "$MODE" = relink ]; then
     echo "install.sh: --dry-run applies to --system and --uninstall only; --$MODE has no dry run" >&2
     exit 64
@@ -286,7 +286,7 @@ esac
 # whatever set that PATH. The same TEST SEAM as guard.sh's SG_LOGGER -- a
 # test that must not emit a real record stamps a copy with a path that does
 # not exist, rather than being handed an environment override that production
-# would also honour. A real record carries valid JSON and journald's own
+# would also honor. A real record carries valid JSON and journald's own
 # _UID, so a test-emitted one is indistinguishable from a genuine one.
 SG_LOGGER='/usr/bin/logger'  # GENERATED from site.toml:trusted_binaries.logger
 # logger's cap on one message, and the bound on a mount or type sg_report
@@ -1000,7 +1000,7 @@ $BEGIN
 # already-hooked bash session: it re-fires on every new zsh process either
 # way, unlike bash's SHLVL<2 bypass.
 #
-# So this depends on zsh's own compiled-in behaviour, a third-party
+# So this depends on zsh's own compiled-in behavior, a third-party
 # implementation detail the same way SSH_SOURCE_BASHRC is for bash. The
 # installer verifies the hook actually fires rather than assuming it.
 WALK_BLOCKER_SHIM_DIR=$(shquote "$BIN")
@@ -1026,7 +1026,7 @@ fish_conf_block() {
     # by feeding its exact output, for a value containing both a literal
     # quote and a space, through fish and reading the value back unchanged.
     # Reused for that reason, not because the two shells' quoting rules are
-    # the same in general (they are not: fish also recognises \\' and \\\\
+    # the same in general (they are not: fish also recognizes \\' and \\\\
     # INSIDE single quotes, where POSIX sh's single quotes have no escapes at
     # all -- shquote()'s output just happens to be valid under both readings).
     cat <<BLOCK
@@ -1443,7 +1443,7 @@ sg_report() {
     # ADR-0031): the same record as the change record, plus
     # `"reasserted":true`. It must be the literal `reasserted`; anything else
     # is a caller bug and the record says so. A third argument used to be
-    # ignored, which made a misspelt marker an unmarked change record.
+    # ignored, which made a misspelled marker an unmarked change record.
     #
     # The long form is `uncovered_mount`'s alone: a four- or five-argument
     # call naming any other action is a caller bug (issue #189). It used to

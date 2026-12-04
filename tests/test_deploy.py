@@ -147,7 +147,7 @@ def pass_prefix_checks(monkeypatch):
     WHAT THIS STUB HIDES: with it in place no test can exercise the REAL
     traversability check through `system_execute`/`system_preview`. Use
     `pass_ownership_checks()` with the `traversable_root` fixture when the
-    caller-level behaviour of the real check is what is under test.
+    caller-level behavior of the real check is what is under test.
     """
     monkeypatch.setattr(deploy, "unowned_by", lambda root, uid=0: [])
     monkeypatch.setattr(deploy, "untrusted_prefix_chain",
@@ -1993,7 +1993,7 @@ def test_a_failed_uncaptured_command_prints_no_stray_none(capsys):
 def test_a_failed_captured_command_prints_its_stderr_once(capsys):
     """The other half of the `None` fix: when stderr WAS captured it is still
     shown, once, on a line of its own. The command's stderr here has no
-    trailing newline, the only input on which the normalisation shows."""
+    trailing newline, the only input on which the normalization shows."""
     with pytest.raises(SystemExit) as exc:
         deploy.run([sys.executable, "-c",
                     # Built at run time: the echoed command line must not
@@ -2461,7 +2461,7 @@ def test_a_dry_run_creates_no_snapshot(tmp_path, monkeypatch):
 
 def _payload_copies(calls, prefix):
     """The commands that put payload sources INTO THE PREFIX, with the
-    snapshot's random leaf normalised away.
+    snapshot's random leaf normalized away.
 
     Keyed on the destination, because the real install also copies REPO into
     the snapshot and a dry run has no counterpart for that -- those are the
@@ -2478,7 +2478,7 @@ def _payload_copies(calls, prefix):
       halves of that exception; it is not this test's to re-litigate.
 
     `mkdtemp` picks the leaf, so the two legs cannot be compared literally:
-    the install has a real one, a dry run has none to have. Normalising it is
+    the install has a real one, a dry run has none to have. Normalizing it is
     what leaves everything else -- which file, from where, to where, with
     which mode -- compared exactly."""
     out = []
@@ -2501,7 +2501,7 @@ def test_the_dry_run_copies_from_where_the_install_copies_from(tmp_path,
     A dry run creates no snapshot, so it has no leaf to name -- but naming
     the payload directory instead made the previewed command sequence differ
     from the executed one in every copy, which is the one thing an operator
-    reads it to check (#54). The leaf is normalised on both sides; nothing
+    reads it to check (#54). The leaf is normalized on both sides; nothing
     else is.
 
     This fails on the commit before the fix, with REPO on the left and the
@@ -4882,7 +4882,7 @@ def test_the_refusal_head_says_which_problem_it_is(tmp_path):
     assert "setuid or setgid" in heads["setuid"]
     assert "through a symlink" in heads["symlink"]
     assert "could not be inspected" in heads["unreadable"]
-    assert "does not recognise" in heads["unclassified"]
+    assert "does not recognize" in heads["unclassified"]
     assert len(set(heads.values())) == len(heads), heads
 
 
@@ -5530,7 +5530,7 @@ def test_an_added_file_under_an_installed_directory_is_extra(installed):
 def test_a_file_at_the_prefix_root_that_the_install_did_not_create_is_not_drift(installed):
     """The prefix may already hold files this install did not create, and the
     reconcile builds `bin/` there on every poll. Walking the root would report
-    a neighbour's file, and the symlink farm, as drift."""
+    a neighbor's file, and the symlink farm, as drift."""
     os.makedirs(os.path.join(installed, "bin"), exist_ok=True)
     with open(os.path.join(installed, "bin", "find"), "w") as handle:
         handle.write("#!/bin/sh\n")

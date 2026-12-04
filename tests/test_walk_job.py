@@ -552,7 +552,7 @@ def test_dry_run_prints_exactly_what_a_real_submit_would_run(tmp_path, walk_job)
     Asserting a substring of the printed line proved brittle and weak -- the
     line shell-quotes every argument, so the --wrap payload arrives
     nested-quoted and a naive `"'du' '-sh'" in stdout` fails against correct
-    output. So compare behaviour instead: eval the printed line and check it
+    output. So compare behavior instead: eval the printed line and check it
     produces byte-identical argv to an actual submit of the same command.
     """
     bin_dir = _bin(tmp_path, sbatch=SBATCH_RECORD_ARGV)
@@ -587,7 +587,7 @@ def test_help_exits_zero_and_names_the_cost_it_does_not_remove(tmp_path, walk_jo
     assert "(walkers, qos low)" in r.stdout
     assert "default ./walk-job-%j.out" in r.stdout
     # And the one thing that happens to a preempted job, since the help is
-    # where a refused user arrives and the behaviour has no flag to discover.
+    # where a refused user arrives and the behavior has no flag to discover.
     assert "--no-requeue" in r.stdout
     assert "start the walk\nagain" in r.stdout or "start the walk again" in r.stdout
 
@@ -661,7 +661,7 @@ def test_the_bfs_arm_is_skipped_when_the_site_names_no_bfs(tmp_path):
 
 
 def test_the_pinned_path_still_resolves_to_the_bfs_profile(mounts, policy):
-    """Layer 2 must still recognise the job, or pinning costs the audit trail.
+    """Layer 2 must still recognize the job, or pinning costs the audit trail.
 
     tool_from_argv() takes argv[0]'s BASENAME, so an absolute path resolves to
     the same profile -- and the record gets strictly better, because the argv
