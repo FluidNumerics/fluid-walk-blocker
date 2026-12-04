@@ -1,6 +1,6 @@
 {
   "name": "walk-blocker",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "walk-blocker Layer 1 for Claude Code: refuses unbounded filesystem walks before they run (ADR-0036). Advisory.",
   "license": "BSD-3-Clause"
 }
