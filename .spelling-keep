@@ -1,2 +1,2 @@
 # Literal strings spell-us never reports or rewrites (american-spelling skill).
---colour   # grep and ugrep accept --colour and --colours as real flags
+--colour   # grep and ugrep accept --colour; ugrep also accepts --colours (src/walk_blocker/search_rules.py:979)
