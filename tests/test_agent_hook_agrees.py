@@ -154,6 +154,12 @@ HOOK_ROWS = [
      "/var/tmp", NONE),
     ("second-of-a-list", "ls; true || grep -r foo /scratch", "/var/tmp", DENY),
     ("pipeline-tail", "ls | grep -r foo /scratch", "/var/tmp", DENY),
+    # rg with no path searches a pipe and walks nothing; alone, it walks the
+    # cwd (ADR-0041).
+    ("rg-reads-the-pipe", "tail -f log | rg --line-buffered error", FAST_CWD, NONE),
+    ("rg-alone-walks-the-cwd", "rg error", FAST_CWD, DENY),
+    ("rg-path-on-a-pipe", "tail -f log | rg error /scratch", "/var/tmp", DENY),
+    ("du-short-exclude-from", "du -X /scratch/ex /var/tmp", "/var/tmp", NONE),
     ("newline-separated", "ls\nfind /scratch -name x", "/var/tmp", DENY),
     ("scoped-is-fine", "find /scratch/a/b -name x", "/var/tmp", NONE),
     ("bounded-is-fine", "find /scratch -maxdepth 1 -name x", "/var/tmp", NONE),

@@ -736,13 +736,17 @@ def _judge_tool(argv, ctx, piped):
     if cwd is None:
         # Where the command runs is not known, so only roots that do not
         # depend on it can be judged; one that does leaves the call unjudged.
-        for raw, _path in R.resolved_roots(profile, texts, _UNKNOWN_CWD, stdin_is_tty):
+        for raw, _path in R.resolved_roots(profile, texts, _UNKNOWN_CWD,
+                                           stdin_is_tty, stdin_is_readable=piped):
             if not raw.startswith("/"):
                 return None
         cwd = _UNKNOWN_CWD
     elif ctx.host is not None and any(t.startswith("~") for t in texts[1:]):
         return None
-    refusal = R.check(texts, cwd, ctx.mounts, POLICY, stdin_is_tty)
+    # A pipe into the tool is the one stdin this layer can see; rg searches
+    # it instead of walking the cwd (ADR-0041).
+    refusal = R.check(texts, cwd, ctx.mounts, POLICY, stdin_is_tty,
+                      stdin_is_readable=piped)
     if refusal is None:
         return None
     return Finding(refusal, texts, ctx.host, ctx.escape, cwd)

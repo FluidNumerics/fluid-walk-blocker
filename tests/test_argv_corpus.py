@@ -184,7 +184,8 @@ def pytest_generate_tests(metafunc):
 def test_generated_argv_is_judged_by_the_table(corpus_argv, cwd, mounts, policy, node_fs):
     """The table half: every generated argv gets a verdict, without raising,
     and the same verdict twice. A pipe on stdin can only take a root AWAY
-    (ugrep and fzf walk the cwd only at a terminal), so a refusal with a pipe
+    (ugrep and fzf walk the cwd only at a terminal, rg only off a
+    pipe, FIFO, socket or file), so a refusal with a pipe
     implies a refusal at a terminal, never the reverse.
 
     Every generated tool is one the table knows, or the corpus is exercising
@@ -192,8 +193,10 @@ def test_generated_argv_is_judged_by_the_table(corpus_argv, cwd, mounts, policy,
     """
     assert corpus_argv[0] in R.PROFILE_BY_NAME
     real_cwd = resolve_cwd(cwd, node_fs)
-    pipe = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=False)
-    again = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=False)
+    pipe = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=False,
+                   stdin_is_readable=True)
+    again = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=False,
+                    stdin_is_readable=True)
     tty = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=True)
     for verdict in (pipe, again, tty):
         assert verdict is None or isinstance(verdict, R.Refusal)
@@ -215,7 +218,10 @@ def test_generated_argv_agrees_on_both_consumers(corpus_argv, cwd, mounts, polic
     a failure.
     """
     real_cwd = resolve_cwd(cwd, node_fs)
-    table = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=False) is not None
+    # A pipe is also READABLE stdin, which rg searches instead of the cwd
+    # (ADR-0041), so the table is told both halves of what the shim sees.
+    table = R.check(corpus_argv, real_cwd, mounts, policy, stdin_is_tty=False,
+                    stdin_is_readable=True) is not None
 
     result = run_shim(shim_env, corpus_argv, cwd=cwd)
     shim = result.returncode == R.EXIT_REFUSED

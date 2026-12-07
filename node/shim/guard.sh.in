@@ -233,6 +233,7 @@ sg_depthrec=0
 sg_depthrange=0
 sg_digitchars=''
 sg_ttyfallback=0
+sg_readfallback=0
 sg_depth=''
 # Every per-profile variable gets a default here, because POSIX sh has no
 # local scope and an unset one would carry the previous tool's value.
@@ -1680,6 +1681,14 @@ sg_charge() {
     sg_judge "$1"
 }
 
+sg_stdin_readable() {
+    # True when stdin is a pipe or FIFO, a socket or a regular file: the
+    # kinds rg searches instead of walking the cwd (ADR-0041). A terminal,
+    # /dev/null and a closed fd 0 are none of them, and /dev/stdin dangles
+    # for a closed fd 0, so every test fails there and the walk is judged.
+    [ -p /dev/stdin ] || [ -S /dev/stdin ] || [ -f /dev/stdin ]
+}
+
 sg_judge() {
     # sg_judge ROOT -- does walking ROOT enumerate an expensive mount?
     #
@@ -2294,6 +2303,13 @@ if [ "$sg_nroots" -eq 0 ] && [ -z "$sg_reason" ]; then
         # reads /proc/<pid>/fd/0 to answer the same question -- see
         # ADR-0011.
         [ -t 0 ] && sg_judge "$sg_default"
+    elif [ "$sg_readfallback" -eq 1 ]; then
+        # rg: searches stdin when it is a pipe, a FIFO, a socket or a
+        # regular file, and walks the cwd otherwise -- a terminal,
+        # /dev/null, or a closed fd 0. `[ -t 0 ]` alone would let
+        # `rg pat </dev/null` walk unjudged. Layer 2 reads the same file
+        # type off /proc/<pid>/fd/0. See ADR-0041.
+        sg_stdin_readable || sg_judge "$sg_default"
     else
         sg_judge "$sg_default"
     fi
@@ -2344,6 +2360,8 @@ if [ -z "$sg_reason" ] && [ -n "$WALK_BLOCKER_MOUNTS" ]; then
                 [ -t 0 ] && sg_judge "$sg_base"
             elif [ "$sg_ttyfallback" -eq 1 ]; then
                 [ -t 0 ] && sg_judge "$sg_default"
+            elif [ "$sg_readfallback" -eq 1 ]; then
+                sg_stdin_readable || sg_judge "$sg_default"
             else
                 sg_judge "$sg_default"
             fi
@@ -2427,6 +2445,8 @@ if [ -z "$sg_reason" ] && [ -n "$WALK_BLOCKER_FSTYPES$WALK_BLOCKER_DEPTH_BY_MOUN
                 [ -t 0 ] && sg_judge "$sg_base"
             elif [ "$sg_ttyfallback" -eq 1 ]; then
                 [ -t 0 ] && sg_judge "$sg_default"
+            elif [ "$sg_readfallback" -eq 1 ]; then
+                sg_stdin_readable || sg_judge "$sg_default"
             else
                 sg_judge "$sg_default"
             fi

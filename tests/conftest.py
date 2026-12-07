@@ -355,9 +355,15 @@ def shim_invocation(shim_env, argv, cwd="/", env=None):
 
 
 def run_shim(shim_env, argv, cwd="/", env=None, stdin=b""):
-    """Invoke the shim the way the shell would: argv[0] is the tool name."""
+    """Invoke the shim the way the shell would: argv[0] is the tool name.
+
+    `stdin` is bytes for a pipe, or subprocess.DEVNULL for /dev/null: a
+    character device that is not a terminal, on which rg walks the cwd
+    (ADR-0041)."""
     command, environ, real_cwd = shim_invocation(shim_env, argv, cwd, env)
+    feed = ({"stdin": stdin} if stdin is subprocess.DEVNULL
+            else {"input": stdin})
     return subprocess.run(
         [SHIM_SH] + command,
-        capture_output=True, env=environ, cwd=real_cwd, input=stdin,
+        capture_output=True, env=environ, cwd=real_cwd, **feed
     )
