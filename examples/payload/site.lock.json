@@ -50,7 +50,7 @@
     "docs/adr/0038-a-disabled-shells-hook-counts-toward-the-marker-when-proven-ours.md": "6c8032a910f6f21c8b0e3d2ecb6862cebbb6e48952f70a9ee1973301062c5e68",
     "docs/adr/0039-a-login-inside-a-service-unit-is-labelled-from-site-named-login-units.md": "24c5f64613e3cb4980a0684a36c440f85fef1beab4ec7e5a1ddd4445a4bc6452",
     "docs/adr/0040-a-scoped-root-is-a-finding-past-the-budget.md": "14cc9dbb60f664081fcc2e939791a360c7cf43c6732bb8fe4a7d952f7cb6398f",
-    "docs/adr/0041-rg-reads-stdin-when-it-is-a-pipe-file-or-socket.md": "931d4071e87ab778e22b87c46bca56676b9ecf38095b35de772c402d6b667f83",
+    "docs/adr/0041-rg-reads-stdin-when-it-is-a-pipe-file-or-socket.md": "f55a4e3fe8c7513c46fc8ce20850398ffef96d600ab0dd2beb26f2f1bb8ce681",
     "docs/adr/TEMPLATE.md": "a9d5ef17b2abfd003eead4b7d800c94e54b2801d402e1f8834490f5c5fd09cc0",
     "docs/alternatives.md": "7da2059a61235d7442c681f6fcdbe4a9fde697645465b13e354a94a8632322ec",
     "docs/evidence.md": "6ad4364a61cc856b37dd201744c5f14ce448ba77f63cb3b2b55496de931d8f61",

@@ -170,6 +170,11 @@ HOOK_ROWS = [
     ("rg-reads-a-here-string", "rg error <<< x", FAST_CWD, NONE),
     ("rg-files-on-a-pipe-walks", "echo x | rg --files", FAST_CWD, DENY),
     ("rg-patterns-from-a-pipe-walk", "echo p | rg -f -", FAST_CWD, DENY),
+    # The last stdin redirect wins.
+    ("rg-devnull-then-here-string", "rg x </dev/null <<<y", FAST_CWD, NONE),
+    ("rg-here-string-then-devnull", "rg x <<<y </dev/null", FAST_CWD, DENY),
+    ("rg-file-then-here-string", "rg x <f <<<y", FAST_CWD, NONE),
+    ("rg-here-string-then-file", "rg x <<<y <f", FAST_CWD, DENY),
     ("newline-separated", "ls\nfind /scratch -name x", "/var/tmp", DENY),
     ("scoped-is-fine", "find /scratch/a/b -name x", "/var/tmp", NONE),
     ("bounded-is-fine", "find /scratch -maxdepth 1 -name x", "/var/tmp", NONE),

@@ -68,7 +68,9 @@ keeps the walk charged, and it decides the search mode itself.
 - The hook counts a pipe, a here-document or a here-string as readable stdin.
   A `<` redirect, including from /dev/null, is judged as a walk of the cwd
   there, which errs toward a refusal; the shim and the reaper read the real
-  file type.
+  file type. The hook does not model fd duplication or closure: after a pipe,
+  a later `<&-` or `<&N` still counts as readable stdin, so `echo a | rg x <&-`
+  gets no verdict, although rg walks the cwd there.
 - The shim's test of `/dev/stdin` runs only on rg's no-path branch, so the
   counted paths of ADR-0015 and ADR-0018 are unchanged.
 - The test suite runs the shim with a pipe on stdin, so the table is asked
