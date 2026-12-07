@@ -650,7 +650,9 @@ def read_proc(pid, uptime, proc_root="/proc"):
     # the cwd (ADR-0041). Here a CLOSED fd 0 (ENOENT) is a known answer, not
     # an unknown one: rg with no stdin walks the cwd, so it is False. Any
     # other failure -- the ptrace gate on another user's process -- is None,
-    # and the cwd behind the same gate is unreadable too.
+    # and the cwd behind the same gate is unreadable too. This is the file
+    # type only. traversal_roots still charges the cwd for `--files` and
+    # `-f -`, which walk it whatever stdin is.
     stdin_readable = None
     try:
         st = os.stat(os.path.join(base, "fd", "0"))

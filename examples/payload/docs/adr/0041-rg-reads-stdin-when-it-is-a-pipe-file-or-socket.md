@@ -1,13 +1,16 @@
-# ADR-0041: rg with no path walks the cwd unless stdin is a pipe, a file or a socket
+# ADR-0041: rg searching with no path walks the cwd unless stdin is a pipe, a file or a socket
 
 **Status:** accepted, 2026-12-07
-**Evidence:** held privately by Fluid Numerics, keyed ADR-0041 — see `docs/evidence.md`
+**Evidence:** n/a: measurements on the tool (rg 15.2.0 with no path on each kind of stdin); no site evidence
 
 ## Context
 
 `rg PATTERN` with no path operand took the table's cwd fallback whatever its
 stdin was, in all three consumers. That was wrong about the tool. Measured on
-ripgrep 15.x, with no path operand, rg:
+ripgrep 15.2.0, with no path operand, rg:
+
+Measured in rg's search mode, with stdin not already used for the pattern
+list. `rg --files` and `rg -f -` walk the cwd whatever stdin is.
 
 | stdin | what rg does |
 |---|---|
@@ -39,26 +42,33 @@ Two alternatives were on the table.
 ## Decision
 
 A Profile may set `fallback_unless_readable_stdin`: its default-root fallback
-applies unless stdin is a pipe or FIFO, a socket or a regular file. rg sets
-it, and no other Profile does. Each consumer reads the one fact it can see:
-the shim tests `/dev/stdin` with `-p`, `-S` and `-f`; the reaper reads the
-file type from the same `stat` of `/proc/<pid>/fd/0` that ADR-0011 reads,
-with a closed fd 0 read as not readable; and the agent hook reads a pipe into
-the command. The table takes the fact as `stdin_is_readable`, False by
-default, so an unknown stdin keeps the walk charged.
+applies unless the tool is in search mode with stdin unused and stdin is a
+pipe or FIFO, a socket or a regular file. For rg, search mode with stdin
+unused means neither `--files` nor a pattern list read from stdin by `-f -`
+(`stdin_pattern_flags`, in every spelling); either walks the cwd whatever
+stdin is. rg sets it, and no other Profile does. Each consumer reads the one
+fact it can see: the shim tests `/dev/stdin` with `-p`, `-S` and `-f`; the
+reaper reads the file type from the same `stat` of `/proc/<pid>/fd/0` that
+ADR-0011 reads, with a closed fd 0 read as not readable; and the agent hook
+reads a pipe, a here-document or a here-string into the command. The table
+takes the fact as `stdin_is_readable`, False by default, so an unknown stdin
+keeps the walk charged, and it decides the search mode itself.
 
 ## Consequences
 
-- `tail -f log | rg error` is allowed by the shim and the hook and is never a
-  reaper finding, at any depth and any age.
+- `tail -f log | rg error`, rg in search mode with stdin unused, is allowed by
+  the shim and the hook and is never a reaper finding, at any depth and any
+  age. `rg --files` and `rg -f -` are judged as walks of the cwd on every
+  stdin.
 - `rg PATTERN` at a prompt, on `/dev/null` or with fd 0 closed is judged as
   before.
 - The reaper reads `stdin_readable` as None when `/proc/<pid>/fd/0` is behind
   the ptrace gate. The fallback is then charged against a cwd behind the same
   gate, which is unreadable, so nothing is invented (ADR-0011's argument).
-- The hook sees only a pipe into the command, not a redirect from a file, so
-  `rg PATTERN <file` is judged as a walk of the cwd there. That errs toward a
-  refusal, and the shim and the reaper read the real file type.
+- The hook counts a pipe, a here-document or a here-string as readable stdin.
+  A `<` redirect, including from /dev/null, is judged as a walk of the cwd
+  there, which errs toward a refusal; the shim and the reaper read the real
+  file type.
 - The shim's test of `/dev/stdin` runs only on rg's no-path branch, so the
   counted paths of ADR-0015 and ADR-0018 are unchanged.
 - The test suite runs the shim with a pipe on stdin, so the table is asked

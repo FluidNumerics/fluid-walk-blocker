@@ -234,6 +234,7 @@ sg_depthrange=0
 sg_digitchars=''
 sg_ttyfallback=0
 sg_readfallback=0
+sg_patstdin=''
 sg_depth=''
 # Every per-profile variable gets a default here, because POSIX sh has no
 # local scope and an unset one would carry the previous tool's value.
@@ -287,6 +288,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     bfs)
         sg_always=1
@@ -318,6 +320,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     grep|egrep|fgrep|zgrep)
         sg_always=0
@@ -349,6 +352,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     rgrep)
         sg_always=0
@@ -380,6 +384,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     rg)
         sg_always=1
@@ -411,6 +416,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=1
+        sg_patstdin='-f --file'
         ;;
     fd|fdfind)
         sg_always=1
@@ -442,6 +448,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     tree)
         sg_always=1
@@ -473,6 +480,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     du)
         sg_always=1
@@ -504,6 +512,7 @@ case "$sg_tool" in
         sg_digitchars=''  # site-literal-ok: tool digit class
         sg_ttyfallback=0
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     ugrep)
         sg_always=0
@@ -535,6 +544,7 @@ case "$sg_tool" in
         sg_digitchars='%+,-.0123456789@EFGHILPRSTUVWXY^abchijklnopqrsuvwxyz'  # site-literal-ok: tool digit class
         sg_ttyfallback=1
         sg_readfallback=0
+        sg_patstdin=''
         ;;
     *)
         # Not a tool this table knows. Nothing to say about it.
@@ -1965,6 +1975,8 @@ sg_stdin_readable() {
     # kinds rg searches instead of walking the cwd (ADR-0041). A terminal,
     # /dev/null and a closed fd 0 are none of them, and /dev/stdin dangles
     # for a closed fd 0, so every test fails there and the walk is judged.
+    # Called only when no latch says rg is in files mode or reading patterns
+    # from stdin.
     [ -p /dev/stdin ] || [ -S /dev/stdin ] || [ -f /dev/stdin ]
 }
 
@@ -2207,6 +2219,18 @@ if [ -n "$sg_cwdflags" ]; then
         # against a false cheap base. Before the exact-match test below,
         # which never sees `-HE`.
         if sg_parse_cluster "$sg_a" && [ -n "$sg_cl_vflag" ]; then
+            if sg_in "$sg_cl_vflag" "$sg_cwdflags"; then
+                # `-C/x`, `-HC /x`, `-HC/x`, `-HC=/x` set the base too.
+                if [ "$sg_cl_next" -eq 1 ]; then
+                    sg_want_base=1
+                else
+                    case "${sg_cl_glued#=}" in
+                        /*) sg_base=${sg_cl_glued#=} ;;
+                        *) sg_base=$PWD/${sg_cl_glued#=} ;;
+                    esac
+                fi
+                continue
+            fi
             [ "$sg_cl_next" -eq 1 ] && sg_b_pending=1
             continue
         fi
@@ -2230,6 +2254,8 @@ sg_rootscan() {
     sg_nroots=0
     sg_saw_pat=0
     sg_nopat_on=0
+    sg_patstdin_on=0
+    sg_patstdin_next=0
     sg_want_value=0
     sg_want_root=0
     sg_seen_pos=0
@@ -2362,6 +2388,9 @@ sg_rootscan() {
         fi
         if [ "$sg_want_value" -eq 1 ]; then
             sg_want_value=0
+            # `-f -`: the pattern list comes from stdin (ADR-0041).
+            [ "$sg_patstdin_next" -eq 1 ] && [ "$sg_a" = - ] && sg_patstdin_on=1
+            sg_patstdin_next=0
             continue
         fi
 
@@ -2443,6 +2472,7 @@ sg_rootscan() {
             if sg_in "$sg_a" "$sg_pat"; then
                 sg_saw_pat=1
                 sg_want_value=1
+                sg_in "$sg_a" "$sg_patstdin" && sg_patstdin_next=1
                 continue
             fi
             # A pattern flag can carry its pattern inline (`--regexp=pat`) or sit
@@ -2458,6 +2488,9 @@ sg_rootscan() {
             done
             if [ "$sg_attached" -eq 1 ]; then
                 sg_saw_pat=1
+                # `--file=-`
+                [ "${sg_a#*=}" = - ] && sg_in "${sg_a%%=*}" "$sg_patstdin" \
+                    && sg_patstdin_on=1
                 continue
             fi
             # ...and an abbreviated one: `--rege pat`, `--rege=pat`. Missing it
@@ -2488,6 +2521,14 @@ sg_rootscan() {
                         if [ -n "$sg_cl_vflag" ]; then
                             if sg_in "$sg_cl_vflag" "$sg_pat"; then
                                 sg_saw_pat=1
+                            fi
+                            if sg_in "$sg_cl_vflag" "$sg_patstdin"; then
+                                # `-f-`, `-f=-`, `-if -`
+                                if [ "$sg_cl_next" -eq 1 ]; then
+                                    sg_patstdin_next=1
+                                elif [ "${sg_cl_glued#=}" = - ]; then
+                                    sg_patstdin_on=1
+                                fi
                             fi
                             [ "$sg_cl_next" -eq 1 ] && sg_want_value=1
                             continue
@@ -2584,11 +2625,12 @@ if [ "$sg_nroots" -eq 0 ] && [ -z "$sg_reason" ]; then
         [ -t 0 ] && sg_judge "$sg_default"
     elif [ "$sg_readfallback" -eq 1 ]; then
         # rg: searches stdin when it is a pipe, a FIFO, a socket or a
-        # regular file, and walks the cwd otherwise -- a terminal,
-        # /dev/null, or a closed fd 0. `[ -t 0 ]` alone would let
-        # `rg pat </dev/null` walk unjudged. Layer 2 reads the same file
-        # type off /proc/<pid>/fd/0. See ADR-0041.
-        sg_stdin_readable || sg_judge "$sg_default"
+        # regular file, unless the argv was `--files` or reads its patterns
+        # from stdin (`-f -`); those walk the cwd whatever stdin is
+        # (ADR-0041). Otherwise it walks the cwd on a terminal, /dev/null or
+        # a closed fd 0, which `[ -t 0 ]` alone would let walk unjudged.
+        { [ "$sg_nopat_on" -eq 1 ] || [ "$sg_patstdin_on" -eq 1 ] \
+              || ! sg_stdin_readable; } && sg_judge "$sg_default"
     else
         sg_judge "$sg_default"
     fi
@@ -2640,7 +2682,8 @@ if [ -z "$sg_reason" ] && [ -n "$WALK_BLOCKER_MOUNTS" ]; then
             elif [ "$sg_ttyfallback" -eq 1 ]; then
                 [ -t 0 ] && sg_judge "$sg_default"
             elif [ "$sg_readfallback" -eq 1 ]; then
-                sg_stdin_readable || sg_judge "$sg_default"
+                { [ "$sg_nopat_on" -eq 1 ] || [ "$sg_patstdin_on" -eq 1 ] \
+              || ! sg_stdin_readable; } && sg_judge "$sg_default"
             else
                 sg_judge "$sg_default"
             fi
@@ -2725,7 +2768,8 @@ if [ -z "$sg_reason" ] && [ -n "$WALK_BLOCKER_FSTYPES$WALK_BLOCKER_DEPTH_BY_MOUN
             elif [ "$sg_ttyfallback" -eq 1 ]; then
                 [ -t 0 ] && sg_judge "$sg_default"
             elif [ "$sg_readfallback" -eq 1 ]; then
-                sg_stdin_readable || sg_judge "$sg_default"
+                { [ "$sg_nopat_on" -eq 1 ] || [ "$sg_patstdin_on" -eq 1 ] \
+              || ! sg_stdin_readable; } && sg_judge "$sg_default"
             else
                 sg_judge "$sg_default"
             fi

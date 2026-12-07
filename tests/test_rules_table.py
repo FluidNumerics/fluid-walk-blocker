@@ -361,11 +361,13 @@ def test_ugrep_with_no_operand_splits_on_whether_stdin_is_a_terminal(mounts, pol
 
 
 def test_rg_with_no_path_walks_the_cwd_unless_stdin_is_readable(mounts, policy, node_fs):
-    """rg with no path operand searches stdin when it is a pipe, a FIFO, a
-    socket or a regular file, and walks the cwd otherwise: at a terminal, on
-    /dev/null, and with fd 0 closed. Measured on ripgrep 15.2.0 (ADR-0041).
-    The terminal test alone is the wrong question: `rg PAT </dev/null` is not
-    at a terminal and still walks."""
+    """In search mode with stdin unused, rg with no path operand searches
+    stdin when it is a pipe, a FIFO, a socket or a regular file, and walks the
+    cwd otherwise: at a terminal, on /dev/null, and with fd 0 closed. Measured
+    on ripgrep 15.2.0 (ADR-0041). `--files` and `-f -` walk on every stdin;
+    see test_rg_files_and_pattern_from_stdin_walk. The terminal test alone is
+    the wrong question: `rg PAT </dev/null` is not at a terminal and still
+    walks."""
     prof = R.PROFILE_BY_NAME["rg"]
     fast = resolve_cwd(FAST_CWD, node_fs)
     for tty in (True, False):
@@ -380,6 +382,38 @@ def test_rg_with_no_path_walks_the_cwd_unless_stdin_is_readable(mounts, policy, 
     # A named path is walked whatever stdin is.
     assert R.check(["rg", "pat", "/scratch"], "/var/tmp", mounts, policy,
                    stdin_is_tty=False, stdin_is_readable=True) is not None
+
+
+def test_rg_files_and_pattern_from_stdin_walk(mounts, policy, node_fs):
+    """`rg --files` lists the cwd and `rg -f -` reads its patterns from
+    stdin, so neither searches stdin: both walk the cwd on every stdin,
+    a pipe included (ADR-0041, measured on ripgrep 15.2.0). A later `-l`
+    brings the search mode back."""
+    prof = R.PROFILE_BY_NAME["rg"]
+    fast = resolve_cwd(FAST_CWD, node_fs)
+    walks = (["rg", "--files"], ["rg", "--files", "-g", "*.py"],
+             ["rg", "-f", "-"], ["rg", "-f-"], ["rg", "-f=-"], ["rg", "-if", "-"],
+             ["rg", "-if-"], ["rg", "--file", "-"], ["rg", "--file=-"])
+    for argv in walks:
+        assert R.roots(prof, argv, fast, stdin_is_tty=False,
+                       stdin_is_readable=True) == [fast], argv
+        assert R.check(argv, fast, mounts, policy, stdin_is_tty=False,
+                       stdin_is_readable=True) is not None, argv
+    for argv in (["rg", "-f", "pats.txt"], ["rg", "--file=pats.txt"],
+                 ["rg", "--files", "-l", "pat"]):
+        assert R.roots(prof, argv, fast, stdin_is_tty=False,
+                       stdin_is_readable=True) == [], argv
+
+
+def test_fd_short_base_directory_glued_and_in_a_cluster(mounts, policy):
+    """`-C/x`, `-HC /x`, `-HC/x` and `-HC=/x` each set fd's base directory,
+    as `-C /x` does (measured on fd 10.5.2)."""
+    fd = R.PROFILE_BY_NAME["fd"]
+    for argv in (["fd", "-C/scratch", "pat"], ["fd", "-HC", "/scratch", "pat"],
+                 ["fd", "-HC/scratch", "pat"], ["fd", "-HC=/scratch", "pat"],
+                 ["fd", "-C", "/scratch", "pat"]):
+        assert R.effective_cwd(fd, argv, "/var/tmp") == "/scratch", argv
+        assert R.check(argv, "/var/tmp", mounts, policy) is not None, argv
 
 
 def test_readable_stdin_takes_away_only_rgs_fallback(mounts, policy, node_fs):

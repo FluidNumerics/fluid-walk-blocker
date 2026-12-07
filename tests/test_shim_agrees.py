@@ -1649,6 +1649,17 @@ def test_rg_on_a_pipe_walks_nothing(argv, shim_env, mounts, policy, node_fs):
                    stdin_is_readable=False) is not None
 
 
+@pytest.mark.parametrize("argv", [["rg", "--files"], ["rg", "-f", "-"],
+                                  ["rg", "-f-"], ["rg", "--file=-"], ["rg", "-if", "-"]])
+def test_rg_files_and_pattern_from_stdin_walk_on_a_pipe(argv, shim_env, mounts, policy, node_fs):
+    """`echo x | rg --files` and `echo p | rg -f -` walk the cwd whatever
+    stdin is, so the shim refuses them on a pipe, as the table does."""
+    piped = run_shim(shim_env, argv, cwd=FAST_CWD, stdin=b"p\n")
+    assert piped.returncode == R.EXIT_REFUSED, (argv, piped.stderr.decode())
+    assert R.check(argv, resolve_cwd(FAST_CWD, node_fs), mounts, policy,
+                   stdin_is_tty=False, stdin_is_readable=True) is not None, argv
+
+
 def test_rg_with_a_path_is_judged_whatever_its_stdin(shim_env):
     """A path operand is walked; the pipe only matters when there is none."""
     piped = run_shim(shim_env, ["rg", "error", "/scratch"], cwd="/var/tmp",

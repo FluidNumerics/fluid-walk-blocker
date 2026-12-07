@@ -160,6 +160,16 @@ HOOK_ROWS = [
     ("rg-alone-walks-the-cwd", "rg error", FAST_CWD, DENY),
     ("rg-path-on-a-pipe", "tail -f log | rg error /scratch", "/var/tmp", DENY),
     ("du-short-exclude-from", "du -X /scratch/ex /var/tmp", "/var/tmp", NONE),
+    # A `<` redirect is not readable stdin for the hook, /dev/null included;
+    # --files and -f - walk on a pipe too (ADR-0041).
+    ("rg-devnull-walks", "rg error </dev/null", FAST_CWD, DENY),
+    ("rg-files-devnull-walks", "rg --files </dev/null", FAST_CWD, DENY),
+    ("rg-file-redirect-is-judged", "rg error <log", FAST_CWD, DENY),
+    ("rg-pipe-then-devnull-walks", "echo x | rg error </dev/null", FAST_CWD, DENY),
+    ("rg-reads-a-pipe", "echo x | rg error", FAST_CWD, NONE),
+    ("rg-reads-a-here-string", "rg error <<< x", FAST_CWD, NONE),
+    ("rg-files-on-a-pipe-walks", "echo x | rg --files", FAST_CWD, DENY),
+    ("rg-patterns-from-a-pipe-walk", "echo p | rg -f -", FAST_CWD, DENY),
     ("newline-separated", "ls\nfind /scratch -name x", "/var/tmp", DENY),
     ("scoped-is-fine", "find /scratch/a/b -name x", "/var/tmp", NONE),
     ("bounded-is-fine", "find /scratch -maxdepth 1 -name x", "/var/tmp", NONE),

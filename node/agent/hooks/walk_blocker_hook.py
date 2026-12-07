@@ -153,6 +153,8 @@ _OPERATORS = ("&>>", "<<-", "<<<", "&&", "||", ";;", "|&", "<<", ">>", "<&",
 _REDIRECTS = frozenset(["<", ">", ">>", "<<", "<<-", "<<<", "<&", ">&", "&>",
                         "&>>", "<>", ">|"])
 _STDIN_REDIRECTS = frozenset(["<", "<<", "<<-", "<<<", "<>"])
+# The stdin redirects whose stdin rg reads as a pipe would be (ADR-0041).
+_HERE_REDIRECTS = frozenset(["<<", "<<-", "<<<"])
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 
@@ -493,15 +495,21 @@ def _heredoc_bodies(text, i, heredocs, depth):
 
 
 def simple_commands(tokens):
-    """The token stream as a list of ("cmd", words, stdin_is_piped, subs),
-    ("push",) and ("pop",) items, the last two around a subshell. `subs` is
-    every command substituted in the command's words and redirections."""
+    """The token stream as a list of ("cmd", words, stdin_is_piped, subs,
+    stdin_is_readable), ("push",) and ("pop",) items, the last two around a
+    subshell. `subs` is every command substituted in the command's words and
+    redirections. `stdin_is_readable` is true for a pipe, a here-document or
+    a here-string into the command, the last stdin redirect winning: the
+    stdin rg searches instead of walking the cwd (ADR-0041). A `<` from a
+    file or /dev/null is not read, so it is not readable here."""
     items, words, subs, piped, redirected = [], [], [], False, False
+    readable = False
     i = 0
 
     def close():
         if words or subs:
-            items.append(("cmd", list(words), piped or redirected, list(subs)))
+            items.append(("cmd", list(words), piped or redirected, list(subs),
+                          readable))
         del words[:]
         del subs[:]
 
@@ -515,6 +523,7 @@ def simple_commands(tokens):
         if value in _REDIRECTS:
             if value in _STDIN_REDIRECTS:
                 redirected = True
+                readable = value in _HERE_REDIRECTS
             if i + 1 < len(tokens) and tokens[i + 1][0] == "w":
                 subs.extend(tokens[i + 1][1].subs)
             i += 2  # the operator and its target
@@ -528,6 +537,7 @@ def simple_commands(tokens):
             items.append(("pop",))
         else:
             piped = value in ("|", "|&")
+        readable = piped
         i += 1
     close()
     return items
@@ -721,7 +731,7 @@ def ssh_remote(argv):
     return host, argv[i:]
 
 
-def _judge_tool(argv, ctx, piped):
+def _judge_tool(argv, ctx, piped, readable=False):
     """A Finding for one tool invocation, or None."""
     if not all(w.resolved for w in argv):
         return None
@@ -737,16 +747,17 @@ def _judge_tool(argv, ctx, piped):
         # Where the command runs is not known, so only roots that do not
         # depend on it can be judged; one that does leaves the call unjudged.
         for raw, _path in R.resolved_roots(profile, texts, _UNKNOWN_CWD,
-                                           stdin_is_tty, stdin_is_readable=piped):
+                                           stdin_is_tty, stdin_is_readable=readable):
             if not raw.startswith("/"):
                 return None
         cwd = _UNKNOWN_CWD
     elif ctx.host is not None and any(t.startswith("~") for t in texts[1:]):
         return None
-    # A pipe into the tool is the one stdin this layer can see; rg searches
-    # it instead of walking the cwd (ADR-0041).
+    # A pipe, here-document or here-string into the tool is the stdin this
+    # layer can see. A `<` redirect is judged as a walk of the cwd, and so is
+    # `--files` or `-f -` on any stdin (ADR-0041).
     refusal = R.check(texts, cwd, ctx.mounts, POLICY, stdin_is_tty,
-                      stdin_is_readable=piped)
+                      stdin_is_readable=readable)
     if refusal is None:
         return None
     return Finding(refusal, texts, ctx.host, ctx.escape, cwd)
@@ -775,19 +786,20 @@ def judge_text(text, ctx, remote_mounts, nesting=0):
             if stack:
                 ctx.cwd, ctx.escape = stack.pop()
             continue
-        _cmd, words, piped, subs = item
+        _cmd, words, piped, subs, readable = item
         for sub in subs:
             found = judge_text(sub, Context(ctx.cwd, ctx.mounts, ctx.host, ctx.escape),
                                remote_mounts, nesting + 1)
             if found is not None:
                 return found
-        found = _judge_simple(words, piped, ctx, remote_mounts, nesting)
+        found = _judge_simple(words, piped, ctx, remote_mounts, nesting,
+                              readable)
         if found is not None:
             return found
     return None
 
 
-def _judge_simple(words, piped, ctx, remote_mounts, nesting):
+def _judge_simple(words, piped, ctx, remote_mounts, nesting, readable=False):
     escape = False
     while words and words[0].resolved and words[0].text in _RESERVED:
         words = words[1:]
@@ -838,7 +850,7 @@ def _judge_simple(words, piped, ctx, remote_mounts, nesting):
         text = " ".join(w.text for w in remote[1])
         return judge_text(text, Context(None, remote_mounts, remote[0], sub_ctx.escape),
                           remote_mounts, nesting + 1)
-    return _judge_tool(words, sub_ctx, piped)
+    return _judge_tool(words, sub_ctx, piped, readable)
 
 
 # --------------------------------------------------------------------------
