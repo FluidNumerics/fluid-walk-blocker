@@ -2907,6 +2907,21 @@ def test_read_proc_tells_rg_whether_stdin_is_readable(procfs, tmp_path):
     assert procs[9005].stdin_readable is False, "a closed fd 0 is not"
 
 
+def test_read_proc_counts_a_socket_on_stdin_as_readable(procfs, tmp_path, monkeypatch):
+    """rg searches stdin when it is a socket (ADR-0041). Bound by a relative
+    name, because an absolute tmp_path can pass the AF_UNIX path limit."""
+    import socket
+    monkeypatch.chdir(tmp_path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind("sock")
+        write_proc(procfs, 9006, "rg", ["rg", "pat"], stdin=str(tmp_path / "sock"))
+        procs = scan(procfs)
+    finally:
+        sock.close()
+    assert procs[9006].stdin_readable is True, "a socket is readable"
+
+
 def test_rg_reading_a_pipe_is_not_a_traversal(procfs, mounts_path, tmp_path):
     """`tail -f log | rg error` left running in a directory on an expensive
     mount: no path operand, a pipe on stdin, so rg walks nothing. Charging
