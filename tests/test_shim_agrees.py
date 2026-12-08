@@ -47,8 +47,14 @@ def _mount_table(path, rows):
 @pytest.mark.parametrize("case_id,argv,cwd,expected,note",
                          CASES, ids=[c[0] for c in CASES])
 def test_shim_agrees(case_id, argv, cwd, expected, note, shim_env, mounts, policy, node_fs):
-    """The rendered shim's verdict, which must be the table's."""
-    result = run_shim(shim_env, argv, cwd=cwd)
+    """The rendered shim's verdict, which must be the table's.
+
+    The table is asked with its defaults: no terminal assumed away, and stdin
+    not readable. rg rows therefore run on /dev/null, where rg with no path
+    walks the cwd as the table says; on the default pipe it would search the
+    pipe instead (ADR-0041), which test_rg_on_a_pipe_walks_nothing pins."""
+    stdin = subprocess.DEVNULL if argv[0] == "rg" else b""
+    result = run_shim(shim_env, argv, cwd=cwd, stdin=stdin)
     refused = result.returncode == R.EXIT_REFUSED
     assert refused is expected, "%s: %s\nstderr: %s" % (
         case_id, note, result.stderr.decode())
@@ -1620,3 +1626,54 @@ def test_a_refusal_runs_exactly_the_programs_the_audit_path_documents(
     calls = [line for line in logger_stub["log"].read_text().splitlines()
              if line.strip()]
     assert len(calls) == 1 and '"action":"refused"' in calls[0], calls
+
+
+# --------------------------------------------------------------------------
+# rg and its stdin (ADR-0041)
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("argv", [["rg", "error"], ["rg", "--line-buffered", "error"],
+                                  ["rg", "--files", "-l", "/tmp/cheap"]])
+def test_rg_on_a_pipe_walks_nothing(argv, shim_env, mounts, policy, node_fs):
+    """`tail -f log | rg error` searches the pipe: no path operand, a pipe on
+    stdin, and rg reads stdin. The same argv on /dev/null walks the cwd and
+    is refused, and the table agrees with the shim on both."""
+    real_cwd = resolve_cwd(FAST_CWD, node_fs)
+    piped = run_shim(shim_env, argv, cwd=FAST_CWD, stdin=b"error\n")
+    assert piped.returncode == 0, piped.stderr.decode()
+    assert R.check(argv, real_cwd, mounts, policy, stdin_is_tty=False,
+                   stdin_is_readable=True) is None
+    walked = run_shim(shim_env, argv, cwd=FAST_CWD, stdin=subprocess.DEVNULL)
+    assert walked.returncode == R.EXIT_REFUSED, walked.stderr.decode()
+    assert R.check(argv, real_cwd, mounts, policy, stdin_is_tty=False,
+                   stdin_is_readable=False) is not None
+
+
+@pytest.mark.parametrize("argv", [["rg", "--files"], ["rg", "-f", "-"],
+                                  ["rg", "-f-"], ["rg", "--file=-"], ["rg", "-if", "-"]])
+def test_rg_files_and_pattern_from_stdin_walk_on_a_pipe(argv, shim_env, mounts, policy, node_fs):
+    """`echo x | rg --files` and `echo p | rg -f -` walk the cwd whatever
+    stdin is, so the shim refuses them on a pipe, as the table does."""
+    piped = run_shim(shim_env, argv, cwd=FAST_CWD, stdin=b"p\n")
+    assert piped.returncode == R.EXIT_REFUSED, (argv, piped.stderr.decode())
+    assert R.check(argv, resolve_cwd(FAST_CWD, node_fs), mounts, policy,
+                   stdin_is_tty=False, stdin_is_readable=True) is not None, argv
+
+
+def test_rg_with_a_path_is_judged_whatever_its_stdin(shim_env):
+    """A path operand is walked; the pipe only matters when there is none."""
+    piped = run_shim(shim_env, ["rg", "error", "/scratch"], cwd="/var/tmp",
+                     stdin=b"x\n")
+    assert piped.returncode == R.EXIT_REFUSED, piped.stderr.decode()
+
+
+def test_du_x_names_an_exclude_file_not_a_root(shim_env, mounts, policy, node_fs):
+    """`du -X FILE DIR` reads FILE as a list of patterns, as --exclude-from
+    does. Charging FILE as a root refused, and from 0.4.1 killed, a du that
+    walks only DIR."""
+    for argv in (["du", "-X", "/scratch/ex", "/tmp/cheap"],
+                 ["du", "--exclude-from", "/scratch/ex", "/tmp/cheap"],
+                 ["du", "-X/scratch/ex", "/tmp/cheap"]):
+        result = run_shim(shim_env, argv, cwd="/var/tmp")
+        assert result.returncode == 0, (argv, result.stderr.decode())
+        assert R.check(argv, "/var/tmp", mounts, policy) is None, argv

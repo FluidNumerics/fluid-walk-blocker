@@ -20,12 +20,14 @@ journal; the records are read back through the `WALK_BLOCKER_AUDIT` file sink.
 import json
 import os
 import shutil
+import socket
 import subprocess
 
 import pytest
 
 from walk_blocker import search_rules as R
-from conftest import SHIM_SEAMS, SHIM_SH, run_shim
+from conftest import SHIM_SEAMS, SHIM_SH, run_shim, shim_invocation
+from argv_cases import FAST_CWD
 
 
 @pytest.fixture(autouse=True)
@@ -472,3 +474,78 @@ def test_the_record_is_written_before_the_message(shim_env, tmp_path):
     assert stderr_file.read_bytes().startswith(b"REFUSED")
     sizes = seen.read_text().split()
     assert sizes == ["0"], "the sink was called once, after %s bytes of message" % sizes
+
+
+# --------------------------------------------------------------------------
+# rg on a pipe through the seam shadows (ADR-0041)
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("argv", [["rg", "--files"], ["rg", "-f", "-"], ["rg", "-f-"]])
+@pytest.mark.parametrize("seam", ["WALK_BLOCKER_MOUNTS", "WALK_BLOCKER_FSTYPES"])
+def test_a_seam_shadow_still_audits_rg_files_and_patterns_from_stdin(
+        argv, seam, shim_env, tmp_path):
+    """`rg --files` and `rg -f -` walk the cwd whatever stdin is, so the
+    shadow judgement each seam runs must still find the walk on a pipe and
+    audit what the seam suppressed. Each shadow has its own copy of the rg
+    latch test."""
+    audit = tmp_path / "audit.jsonl"
+    if seam == "WALK_BLOCKER_MOUNTS":
+        empty = tmp_path / "empty-mounts"
+        empty.write_text("")
+        env = {seam: str(empty), "WALK_BLOCKER_AUDIT": str(audit)}
+    else:
+        env = {seam: "nfs4", "WALK_BLOCKER_AUDIT": str(audit)}
+    result = run_shim(shim_env, argv, cwd=FAST_CWD, env=env, stdin=b"p\n")
+    assert result.returncode == 0, result.stderr.decode()
+    entry = _record(audit)
+    assert entry["seam"] == seam
+
+
+def test_rg_patterns_from_stdin_glued_with_equals_in_a_cluster_walk(shim_env):
+    """`rg -nf=-` is `-n -f -`: the `=` after the letter is the parser's, so
+    the pattern list comes from stdin and rg walks the cwd on a pipe."""
+    result = run_shim(shim_env, ["rg", "-nf=-"], cwd=FAST_CWD, stdin=b"p\n")
+    assert result.returncode == R.EXIT_REFUSED, result.stderr.decode()
+
+
+@pytest.mark.parametrize("kind", ["devnull", "pipe", "file", "socket"])
+@pytest.mark.parametrize("seam", ["WALK_BLOCKER_MOUNTS", "WALK_BLOCKER_FSTYPES"])
+def test_a_seam_shadow_audits_rg_pat_only_when_stdin_is_not_readable(
+        kind, seam, shim_env, tmp_path):
+    """`rg PAT` walks the cwd when stdin is /dev/null and searches stdin when
+    it is a pipe, a regular file or a socket (ADR-0041). Each seam's shadow
+    judgement must make the same call: audit the suppressed walk on
+    /dev/null, and record nothing on a readable stdin."""
+    audit = tmp_path / "audit.jsonl"
+    if seam == "WALK_BLOCKER_MOUNTS":
+        empty = tmp_path / "empty-mounts"
+        empty.write_text("")
+        env = {seam: str(empty), "WALK_BLOCKER_AUDIT": str(audit)}
+    else:
+        env = {seam: "nfs4", "WALK_BLOCKER_AUDIT": str(audit)}
+    command, environ, real_cwd = shim_invocation(
+        shim_env, ["rg", "PAT"], cwd=FAST_CWD, env=env)
+    run = dict(capture_output=True, env=environ, cwd=real_cwd)
+    if kind == "devnull":
+        result = subprocess.run([SHIM_SH] + command, stdin=subprocess.DEVNULL, **run)
+    elif kind == "pipe":
+        result = subprocess.run([SHIM_SH] + command, input=b"p\n", **run)
+    elif kind == "file":
+        feed = tmp_path / "stdin-file"
+        feed.write_bytes(b"p\n")
+        with open(feed, "rb") as handle:
+            result = subprocess.run([SHIM_SH] + command, stdin=handle, **run)
+    else:
+        ours, theirs = socket.socketpair()
+        try:
+            ours.sendall(b"p\n")
+            ours.shutdown(socket.SHUT_WR)
+            result = subprocess.run([SHIM_SH] + command, stdin=theirs.fileno(), **run)
+        finally:
+            ours.close()
+            theirs.close()
+    assert result.returncode == 0, result.stderr.decode()
+    if kind == "devnull":
+        assert _record(audit)["seam"] == seam
+    else:
+        assert not audit.exists() or not audit.read_text().strip(), audit.read_text()

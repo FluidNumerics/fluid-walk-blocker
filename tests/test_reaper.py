@@ -2082,11 +2082,14 @@ class _Proc:
     drift. A process really on the end of a pipe is a separate, deliberate
     divergence -- see the stdin tests further down."""
 
-    def __init__(self, argv, cwd, stdin_tty=True):
+    def __init__(self, argv, cwd, stdin_tty=True, stdin_readable=False):
         self.comm = argv[0]
         self.argv = argv
         self.cwd = cwd
         self.stdin_tty = stdin_tty
+        # False for the same reason: R.check() defaults stdin_is_readable to
+        # False, so rg walks the cwd here as it does there (ADR-0041).
+        self.stdin_readable = stdin_readable
 
 
 def test_a_tool_that_renames_itself_is_still_seen(procfs, mounts_path):
@@ -2874,6 +2877,83 @@ def test_a_closed_stdin_is_not_a_terminal_even_with_a_readable_cwd(
     assert [(f.verdict, f.proc.pid) for f in findings] == [
         ("orphan_traversal", 8102)], [
         (f.verdict, f.proc.pid) for f in findings]
+
+
+def test_read_proc_tells_rg_whether_stdin_is_readable(procfs, tmp_path):
+    """rg searches stdin when it is a pipe or FIFO, a socket or a regular
+    file (ADR-0041). The same stat that answers `stdin_tty` answers this. A
+    CLOSED fd 0 is a known answer here, not an unknown one: rg with no stdin
+    walks the cwd, so it reads False."""
+    fifo = str(tmp_path / "fifo")
+    os.mkfifo(fifo)
+    regular = tmp_path / "file"
+    regular.write_text("x\n")
+    master, slave = os.openpty()
+    try:
+        write_proc(procfs, 9001, "rg", ["rg", "pat"], stdin=fifo)
+        write_proc(procfs, 9002, "rg", ["rg", "pat"], stdin=str(regular))
+        write_proc(procfs, 9003, "rg", ["rg", "pat"], stdin="/dev/null")
+        write_proc(procfs, 9004, "rg", ["rg", "pat"], stdin=os.ttyname(slave))
+        write_proc(procfs, 9005, "rg", ["rg", "pat"])
+        procs = scan(procfs)
+    finally:
+        os.close(master)
+        os.close(slave)
+
+    assert procs[9001].stdin_readable is True, "a FIFO is readable"
+    assert procs[9002].stdin_readable is True, "a regular file is readable"
+    assert procs[9003].stdin_readable is False, "/dev/null is not"
+    assert procs[9004].stdin_readable is False, "a terminal is not"
+    assert procs[9005].stdin_readable is False, "a closed fd 0 is not"
+
+
+def test_read_proc_counts_a_socket_on_stdin_as_readable(procfs, tmp_path, monkeypatch):
+    """rg searches stdin when it is a socket (ADR-0041). Bound by a relative
+    name, because an absolute tmp_path can pass the AF_UNIX path limit."""
+    import socket
+    monkeypatch.chdir(tmp_path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind("sock")
+        write_proc(procfs, 9006, "rg", ["rg", "pat"], stdin=str(tmp_path / "sock"))
+        procs = scan(procfs)
+    finally:
+        sock.close()
+    assert procs[9006].stdin_readable is True, "a socket is readable"
+
+
+def test_rg_reading_a_pipe_is_not_a_traversal(procfs, mounts_path, tmp_path):
+    """`tail -f log | rg error` left running in a directory on an expensive
+    mount: no path operand, a pipe on stdin, so rg walks nothing. Charging
+    the cwd made it a killable finding past the budget. The /dev/null twin
+    is the positive control: same argv, same cwd, and rg really walks."""
+    fifo = str(tmp_path / "fifo")
+    os.mkfifo(fifo)
+    on_mount = "/scratch/someone"
+    write_proc(procfs, 9101, "rg", ["rg", "--line-buffered", "error"],
+               uid=UID_B, ppid=1, state="S", cpu_s=500.0, age_s=6 * 3600,
+               cwd=on_mount, stdin=fifo)
+    write_proc(procfs, 9102, "rg", ["rg", "--line-buffered", "error"],
+               uid=UID_B, ppid=1, state="S", cpu_s=500.0, age_s=6 * 3600,
+               cwd=on_mount, stdin="/dev/null")
+    write_proc(procfs, 9103, "rg", ["rg", "error"],
+               uid=UID_B, ppid=1, state="S", cpu_s=500.0, age_s=6 * 3600,
+               cwd=on_mount)
+
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert sorted((f.verdict, f.proc.pid) for f in findings) == [
+        ("orphan_traversal", 9102), ("orphan_traversal", 9103)], [
+        (f.verdict, f.proc.pid) for f in findings]
+
+
+def test_du_x_charges_no_root_for_its_exclude_file(procfs, mounts_path):
+    """`du -X FILE DIR` past the budget, FILE on the expensive mount and DIR
+    cheap: du walks DIR alone, so there is no finding. Reading FILE as a root
+    made it one."""
+    write_proc(procfs, 9201, "du", ["du", "-X", "/scratch/someone/ex", "/var/tmp"],
+               uid=UID_B, ppid=1, state="D", cpu_s=500.0, age_s=6 * 3600,
+               cwd="/var/tmp")
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
 
 
 # --------------------------------------------------------------------------

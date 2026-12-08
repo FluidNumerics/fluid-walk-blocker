@@ -446,6 +446,21 @@ class Profile(object):
                    -- UNBOUNDED, an implicit -r, not the depth-1 default --
                    when stdin is a terminal. Distinct from root_mode="stdin"
                    (fzf), which never charges positional operands at all.
+    fallback_unless_readable_stdin -- the default_root fallback applies
+                   unless rg is searching (not `--files`, not `-f -`) and
+                   stdin is a pipe, a FIFO, a socket or a regular file. In
+                   that mode rg with no path operand searches stdin when it
+                   is one of those, and walks the working directory, recursively
+                   and unbounded, when it is not: a terminal, /dev/null, or a
+                   closed fd 0. Measured on ripgrep 15.2.0. A terminal test
+                   alone would miss `rg PAT </dev/null` under cron or nohup,
+                   which really walks, so this is its own fact rather than
+                   fallback_needs_tty. See ADR-0041.
+    stdin_pattern_flags -- the pattern-file flags whose value `-` reads the
+                   pattern list from stdin (rg's `-f -`, `--file=-`). stdin
+                   is then used up, so fallback_unless_readable_stdin does
+                   not apply and the cwd is walked whatever stdin is
+                   (ADR-0041).
     cluster_letters -- the single letters that may appear together in a
                    getopt-style cluster (`-HL`), or None if this tool's
                    clustering is unrestricted (every wrapped tool but
@@ -492,6 +507,8 @@ class Profile(object):
                  cluster_letters=None, wrapped=True, default_depth=None,
                  depth_enables_traversal=False, depth_range=False,
                  depth_digits=None, fallback_needs_tty=False,
+                 fallback_unless_readable_stdin=False,
+                 stdin_pattern_flags=(),
                  nopat_flags=(), nopat_off_flags=()):
         # A bound by DEVICE rather than by depth. Depth was the only bound this
         # table recognized, so the standard way of steering a walk AWAY from an
@@ -625,6 +642,8 @@ class Profile(object):
         self.depth_range = depth_range
         self.depth_digits = depth_digits
         self.fallback_needs_tty = fallback_needs_tty
+        self.fallback_unless_readable_stdin = fallback_unless_readable_stdin
+        self.stdin_pattern_flags = tuple(stdin_pattern_flags)
         self.dashdash = dashdash
         self.default_root = default_root
         self.cluster_letters = cluster_letters
@@ -778,7 +797,9 @@ PROFILES = (
 
     Profile(("rg",),
             always=True,
-            depth_flags=("--max-depth", "--maxdepth"),
+            # `-d NUM` is rg's short --max-depth (ripgrep 14 and later). Listed
+            # last: a refusal advises the first flag, and older rg lacks -d.
+            depth_flags=("--max-depth", "--maxdepth", "-d"),
             # rg's own help calls it "similar to find's -xdev or -mount".
             # Measured on the tool; the negation is what makes this last-wins.
             device_flags=("--one-file-system",),
@@ -796,6 +817,12 @@ PROFILES = (
                          "--pre", "--path-separator", "-M", "--max-columns",
                          "-E", "--encoding", "--ignore-file", "--sort",
                          "--sortr", "-r", "--replace"),
+            # `tail -f log | rg error` reads the pipe and walks nothing;
+            # `rg error` at a prompt, or under cron with </dev/null, walks the
+            # cwd, and so does `rg --files` or `rg -f -` on any stdin.
+            # ADR-0041.
+            fallback_unless_readable_stdin=True,
+            stdin_pattern_flags=("-f", "--file"),
             skip_pos=1),
 
     # fd [OPTS] [PATTERN] [PATH...] -- a lone positional is the pattern, so the
@@ -816,7 +843,7 @@ PROFILES = (
                          "--max-buffer-time", "--search-path", "--path-separator",
                          "--format",
                          "--batch-size", "--ignore-file", "--max-results",
-                         "--base-directory",
+                         "-C", "--base-directory",
                          # -x/-X are BOTH value flags and exec_flags, and the
                          # pair is not a contradiction -- it is the grammar.
                          # The SEPARATE spelling consumes the rest of argv as
@@ -846,7 +873,7 @@ PROFILES = (
             root_flags=("--search-path",),
             # A coordinate system, not a root -- see Profile.cwd_flags. Still
             # value-consuming, so its argument is not read as an operand.
-            cwd_flags=("--base-directory",),
+            cwd_flags=("-C", "--base-directory"),  # -C: fd --help
             skip_pos=1),
 
     Profile(("tree",),
@@ -902,7 +929,7 @@ PROFILES = (
             device_flags=("-x", "--one-file-system"),
             output_only_depth_flags=("-d", "--max-depth"),
             value_flags=("-B", "--block-size", "-t", "--threshold",
-                         "--exclude", "--exclude-from", "--files0-from",
+                         "--exclude", "-X", "--exclude-from", "--files0-from",
                          "--time-style", "-d", "--max-depth"),
             # `--time` is du's own option with an OPTIONAL argument
             # (`--time[=WORD]`), so it consumes nothing, and it is only a
@@ -1439,6 +1466,16 @@ def effective_cwd(profile, argv, cwd):
         # never sees `-HE`.
         letters, vflag, _glued, wants_next = parse_short_cluster(profile, token)
         if letters and vflag is not None:
+            if vflag in profile.cwd_flags:
+                # `-C/x`, `-HC /x`, `-HC/x`, `-HC=/x`: a short cwd flag sets
+                # the base glued or in a cluster too, an `=` after the letter
+                # being the argument parser's (measured on fd).
+                if wants_next:
+                    if i + 1 < len(argv):
+                        cwd = clean_path(argv[i + 1], origin)
+                elif _glued:
+                    cwd = clean_path(_glued[1:] if _glued.startswith("=")
+                                     else _glued, origin)
             i += 2 if wants_next else 1
             continue
         if _flag_takes_value(profile, token):
@@ -2365,6 +2402,17 @@ def _is_attached_pattern(profile, token):
     return False
 
 
+def _attached_stdin_pattern(profile, token):
+    """Is `token` a stdin_pattern_flags flag with `-` attached: `--file=-`,
+    `-f-` or `-f=-`? Then the pattern list is read from stdin (ADR-0041)."""
+    for flag in profile.stdin_pattern_flags:
+        if token == flag + "=-":
+            return True
+        if len(flag) == 2 and flag[1] != "-" and token == flag + "-":
+            return True
+    return False
+
+
 def _drop_empty_operands(found):
     """Path operands that are the empty string, removed.
 
@@ -2379,7 +2427,8 @@ def _drop_empty_operands(found):
     return [f for f in found if f != ""]
 
 
-def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True):
+def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True,
+          stdin_is_readable=False):
     """Path operands this invocation will walk, uncleaned.
 
     An empty list means the tool walks nothing (fzf reading a pipe).
@@ -2394,6 +2443,9 @@ def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True):
     positionals = []
     saw_pattern_flag = False
     nopat = False
+    # `-f -`: the pattern list is read from stdin, so stdin is used up and
+    # cannot be what rg searches (ADR-0041).
+    patterns_from_stdin = False
 
     i = 1
     while i < len(argv):
@@ -2483,12 +2535,17 @@ def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True):
 
         if token in profile.pat_flags:
             saw_pattern_flag = True
+            if (token in profile.stdin_pattern_flags and i + 1 < len(argv)
+                    and argv[i + 1] == "-"):
+                patterns_from_stdin = True
             i += 2
             continue
 
         if _is_attached_pattern(profile, token):
             # Long form: `--regexp=pat`. Nothing follows it to skip.
             saw_pattern_flag = True
+            if _attached_stdin_pattern(profile, token):
+                patterns_from_stdin = True
             i += 1
             continue
 
@@ -2510,6 +2567,14 @@ def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True):
             # this dropped /home and fell back to the cwd.
             if cl_vflag in profile.pat_flags:
                 saw_pattern_flag = True
+            if cl_vflag in profile.stdin_pattern_flags:
+                # `-f -`, `-if -`, `-f-`, `-f=-`: an `=` after the letter is
+                # the argument parser's, not part of the value.
+                value = (argv[i + 1] if cl_next and i + 1 < len(argv)
+                         else (_cl_glued or "")[1:]
+                         if (_cl_glued or "").startswith("=") else _cl_glued)
+                if value == "-":
+                    patterns_from_stdin = True
             i += 2 if cl_next else 1
             continue
 
@@ -2667,7 +2732,9 @@ def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True):
     named = bool(found)
     found = _drop_empty_operands(found)
     if not found and fallback and not named and (
-            stdin_is_tty or not profile.fallback_needs_tty):
+            stdin_is_tty or not profile.fallback_needs_tty) and not (
+            stdin_is_readable and profile.fallback_unless_readable_stdin
+            and not nopat and not patterns_from_stdin):
         # With nothing named, some tools walk the cwd and some read stdin, and
         # for ugrep WHICH one is decided by whether stdin is a terminal:
         # `ugrep PAT` at a prompt recurses the working directory, the same
@@ -2694,7 +2761,8 @@ class Refusal(object):
             self.tool, self.root, self.mount, self.reason)
 
 
-def resolved_roots(profile, argv, cwd, stdin_is_tty=True):
+def resolved_roots(profile, argv, cwd, stdin_is_tty=True,
+                   stdin_is_readable=False):
     """[(raw, absolute)] for every path this invocation will walk.
 
     The ONE place the coordinate-system change is applied, and both consumers
@@ -2713,7 +2781,8 @@ def resolved_roots(profile, argv, cwd, stdin_is_tty=True):
     """
     base = effective_cwd(profile, argv, cwd)
     return [(raw, clean_path(raw, base))
-            for raw in roots(profile, argv, base, stdin_is_tty)]
+            for raw in roots(profile, argv, base, stdin_is_tty,
+                             stdin_is_readable=stdin_is_readable)]
 
 
 def containing_mount(path, mounts):
@@ -2903,7 +2972,8 @@ def unclaimed_absolute_root(profile, argv):
     return None
 
 
-def check(argv, cwd, mounts, policy, stdin_is_tty=True):
+def check(argv, cwd, mounts, policy, stdin_is_tty=True,
+          stdin_is_readable=False):
     """The whole decision, as the shim makes it. None means allow.
 
     `mounts` is read_mounts()'s output -- the expensive rows only -- and
@@ -2946,7 +3016,8 @@ def check(argv, cwd, mounts, policy, stdin_is_tty=True):
     if globally_bounded(depth, policy):
         return None
     device_bound = device_bounded(profile, argv)
-    for raw, path in resolved_roots(profile, argv, cwd, stdin_is_tty):
+    for raw, path in resolved_roots(profile, argv, cwd, stdin_is_tty,
+                                    stdin_is_readable):
         hit = judge_root(path, mounts, policy, device_bound, depth)
         if hit:
             return Refusal(tool, raw, hit[0], hit[1], hit[2])

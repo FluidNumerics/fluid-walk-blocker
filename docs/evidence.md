@@ -76,6 +76,7 @@ the ADR it bears on.
 | 0038 A disabled shell's hook counts toward the injection marker when its file proves it ours | n/a: structural |
 | 0039 A login inside a service unit is labelled from site-named login units | The process tree of a login that stayed in the transport daemon's unit: each process's leaf cgroup, `argv[0]` and audit login uid, and the trail row that labelled it a service |
 | 0040 A scoped root is a reaper finding once its walk is past the traversal budget | The process table of a known tool, recursive, rooted exactly `unscoped_depth` below a parallel-filesystem mount, hours past the budget in D state, its D-streak and its login session state; and a census of every known tool past the budget whose only hit was a scoped root |
+| 0041 rg searching with no path walks the cwd unless stdin is a pipe, a file or a socket | n/a: measurements on the tool (rg with no path on each kind of stdin); no site evidence |
 
 ## What this file is not
 

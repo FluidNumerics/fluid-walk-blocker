@@ -151,6 +151,8 @@ def profile_case(profile):
         # in-line waiver keeps the IP gate's nine-digit pattern quiet on it.
         "        sg_digitchars='%s'  # site-literal-ok: tool digit class\n"
         "        sg_ttyfallback=%d\n"
+        "        sg_readfallback=%d\n"
+        "        sg_patstdin='%s'\n"
         "        ;;\n"
     ) % (
         "|".join(profile.names),
@@ -188,6 +190,8 @@ def profile_case(profile):
         1 if profile.depth_range else 0,
         "".join(sorted(profile.depth_digits or "")),
         1 if profile.fallback_needs_tty else 0,
+        1 if profile.fallback_unless_readable_stdin else 0,
+        " ".join(profile.stdin_pattern_flags),
     )
 
 

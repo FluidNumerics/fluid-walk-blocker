@@ -63,7 +63,7 @@ import time
 # The NAME, not the module: read_proc() already has a local `stat` holding the
 # contents of /proc/<pid>/stat, and `import stat` shadows into an AttributeError
 # there rather than a NameError somewhere obvious.
-from stat import S_ISCHR, S_ISDIR, S_ISREG
+from stat import S_ISCHR, S_ISDIR, S_ISFIFO, S_ISREG, S_ISSOCK
 
 # The payload is flat: search_rules.py sits beside this file.
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -502,7 +502,8 @@ def classify_origin(leaf, proc=None, procs=None):
 
 class Proc(object):
     __slots__ = ("pid", "ppid", "uid", "state", "comm", "argv", "cwd",
-                 "cpu_s", "age_s", "starttime", "leaf_cgroup", "stdin_tty")
+                 "cpu_s", "age_s", "starttime", "leaf_cgroup", "stdin_tty",
+                 "stdin_readable")
 
     def __init__(self, **kw):
         for slot in self.__slots__:
@@ -644,11 +645,24 @@ def read_proc(pid, uptime, proc_root="/proc"):
     # device whose driver is a tty -- major 136-143 for pts, 4 for the virtual
     # consoles and serial lines, 5 for /dev/tty and /dev/console.
     stdin_tty = None
+    # The same stat answers rg's question too: whether stdin is a pipe or
+    # FIFO, a socket or a regular file, which rg searches instead of walking
+    # the cwd (ADR-0041). Here a CLOSED fd 0 (ENOENT) is a known answer, not
+    # an unknown one: rg with no stdin walks the cwd, so it is False. Any
+    # other failure -- the ptrace gate on another user's process -- is None,
+    # and the cwd behind the same gate is unreadable too. This is the file
+    # type only. traversal_roots still charges the cwd for `--files` and
+    # `-f -`, which walk it whatever stdin is.
+    stdin_readable = None
     try:
         st = os.stat(os.path.join(base, "fd", "0"))
         major = os.major(st.st_rdev)
         stdin_tty = bool(S_ISCHR(st.st_mode)
                          and (major in (4, 5) or 136 <= major <= 143))
+        stdin_readable = bool(S_ISFIFO(st.st_mode) or S_ISSOCK(st.st_mode)
+                              or S_ISREG(st.st_mode))
+    except FileNotFoundError:
+        stdin_readable = False
     except OSError:
         pass
 
@@ -681,6 +695,7 @@ def read_proc(pid, uptime, proc_root="/proc"):
 
     return Proc(pid=pid, ppid=ppid, uid=uid, state=state, comm=comm, argv=argv,
                 cwd=cwd, leaf_cgroup=leaf_cgroup, stdin_tty=stdin_tty,
+                stdin_readable=stdin_readable,
                 cpu_s=(utime + stime) / float(CLK_TCK),
                 age_s=age, starttime=starttime)
 
@@ -790,7 +805,8 @@ def traversal_roots(proc, mounts, policy=None, cheap_mounts=()):
         # this did until a stdin-sensitive profile existed -- would invent a
         # walk of a cwd we cannot read for every piped filter on the node.
         pairs = R.resolved_roots(profile, proc.argv, proc.cwd or "",
-                                 stdin_is_tty=proc.stdin_tty is True)
+                                 stdin_is_tty=proc.stdin_tty is True,
+                                 stdin_is_readable=proc.stdin_readable is True)
         # Noted here, acted on AFTER the roots are judged below: an operand
         # scan that charged nothing fell back to the default root, which is
         # right for `find -name foo` and wrong for a leading option this table
