@@ -7,7 +7,7 @@
     {
       "name": "walk-blocker",
       "source": "./",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "description": "The walk-blocker agent hook (ADR-0036)."
     }
   ]
