@@ -14,7 +14,7 @@ import os
 import pytest
 
 from walk_blocker import search_rules as R
-from argv_cases import CASES, FAST_CWD
+from argv_cases import CASES, FAST_CWD, RCLONE_CASES
 from conftest import ROOT, make_policy, resolve_cwd
 
 
@@ -980,3 +980,62 @@ def test_the_last_row_at_a_mount_point_decides_its_class(
     cheap = R.read_cheap_mounts(str(table), policy)
     assert R.judge_root("/scratch/a/b/c", mounts, policy, honor_scope=False,
                         cheap=cheap) == hit
+
+
+# --------------------------------------------------------------------------
+# rclone: a subcommand grammar the shim never judges (ADR-0042)
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("case_id,argv,cwd,expected,note",
+                         RCLONE_CASES, ids=[c[0] for c in RCLONE_CASES])
+def test_rclone_rule_table(case_id, argv, cwd, expected, note, mounts, policy,
+                           node_fs):
+    refusal = R.check(argv, resolve_cwd(cwd, node_fs), mounts, policy)
+    assert (refusal is not None) is expected, "%s: %s" % (case_id, note)
+
+
+def test_rclone_cases_use_fixture_paths_only():
+    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive", "/")
+    for case_id, _argv, cwd, _expected, _note in RCLONE_CASES:
+        assert cwd == FAST_CWD or cwd.startswith(fixture_prefixes), case_id
+        assert "/mnt" not in cwd, case_id
+
+
+def test_rclone_is_never_wrapped_whatever_the_site_lists():
+    """layer1=False: the shim has no subcommand grammar, so no site list can
+    hand it rclone. It is not part of the default that list replaces."""
+    assert "rclone" not in R.DEFAULT_UNWRAPPED
+    for unwrapped in (set(), R.DEFAULT_UNWRAPPED, {"fzf"}):
+        assert "rclone" not in R.wrapped_names(unwrapped)
+        assert R.PROFILE_BY_NAME["rclone"] not in R.wrapped_profiles(unwrapped)
+    assert R.tool_from_argv(["/opt/tools/rclone", "ls", "/x"]) == "rclone"
+
+
+@pytest.mark.parametrize("subcommand", ["mount", "nfsmount", "serve", "rcd",
+                                        "gui", "rc", "version", "config",
+                                        "touch", "mkdir", "rcat", "copyurl"])
+def test_rclone_non_walking_subcommands(subcommand):
+    profile = R.PROFILE_BY_NAME["rclone"]
+    argv = ["rclone", subcommand, "/scratch"]
+    assert not R.is_traversal(profile, argv)
+    assert R.roots(profile, argv, "/scratch") == []
+
+
+@pytest.mark.parametrize("token,local", [
+    ("foo:bar", None), ("foo,x=1:bar", None), ("x y:z", None),
+    ("foo:", None), (":s3:bucket", None), (":s3,env_auth:bucket", None),
+    (":local:/scratch", "/scratch"), (":local,nounc:d", "d"),
+    (":local:", "."), ("a/b:c", "a/b:c"), ("./foo:bar", "./foo:bar"),
+    ("/abs:x", "/abs:x"), ("plain", "plain"),
+])
+def test_rclone_local_operand(token, local):
+    """Measured on rclone 1.75.2: a `:` before any `/` names a remote."""
+    assert R._local_operand(token) == local
+
+
+def test_rclone_subcommand_profile_cannot_claim_layer1():
+    with pytest.raises(AssertionError):
+        R.Profile(("x",), root_mode="subcommand", subcommands={"ls": 0},
+                  layer1=False, wrapped=True)
+    with pytest.raises(AssertionError):
+        R.Profile(("x",), root_mode="subcommand")

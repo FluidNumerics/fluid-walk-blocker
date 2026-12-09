@@ -27,7 +27,7 @@ import pytest
 
 from _reaper_helpers import (REQUIRED_SOURCES, load_stamped_reaper,
                              site_values, source_text, stamped_text)
-from argv_cases import CASES
+from argv_cases import CASES, RCLONE_CASES
 from conftest import BASE_MOUNTS, resolve_cwd, run_shim
 import walk_blocker
 from walk_blocker import stamp
@@ -3744,6 +3744,67 @@ def test_a_scoped_walk_past_budget_with_a_parent_is_a_runaway(
     assert detail["reason"] == "in_scoped_subtree"
     assert (detail["root"], detail["mount"]) == (SCOPED_ROOT, "/scratch")
     assert "runaway_traversal" not in reaper.NEVER_KILL
+
+
+# --------------------------------------------------------------------------
+# rclone (ADR-0042)
+# --------------------------------------------------------------------------
+
+def test_a_hung_rclone_check_past_budget_is_a_runaway(procfs, mounts_path):
+    """The shape that motivated the profile: a list-driven `rclone check`
+    of a scoped subtree against a remote, sleeping on the network for days
+    under a shell whose own parent is gone. It walks no tree (`--files-from
+    --no-traverse`), and is charged anyway: a transfer that outlives the
+    budget on an expensive mount belongs in a batch job."""
+    write_proc(procfs, 500, "bash", ["bash", "-c", "rclone check ..."],
+               uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4140, "rclone",
+               ["/opt/tools/rclone", "check", "bk:set/v2", SCOPED_ROOT,
+                "--files-from", "/var/tmp/sample.txt", "--size-only",
+                "--no-traverse", "--checkers", "8"],
+               uid=UID_B, ppid=500, state="S", cpu_s=4700.0,
+               age_s=40 * 86400)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    assert findings[0].proc.pid == 4140
+    detail = findings[0].detail
+    assert detail["reason"] == "in_scoped_subtree"
+    assert (detail["root"], detail["mount"]) == (SCOPED_ROOT, "/scratch")
+
+
+def test_rclone_with_only_remotes_is_not_a_finding(procfs, mounts_path):
+    """A remote-to-remote copy lists nothing on this node, whatever its cwd
+    and however long it runs."""
+    write_proc(procfs, 500, "bash", ["bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4141, "rclone", ["rclone", "sync", "a:x", "b:y"],
+               uid=UID_B, ppid=500, state="D", cpu_s=900.0,
+               age_s=9 * 3600, cwd="/scratch")
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
+def test_rclone_mount_is_not_a_finding(procfs, mounts_path):
+    """`rclone mount` runs for days by design and is not a walk."""
+    write_proc(procfs, 500, "bash", ["bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4142, "rclone",
+               ["rclone", "mount", "bk:", "/scratch/someone/mnt"],
+               uid=UID_B, ppid=500, state="S", cpu_s=900.0,
+               age_s=9 * 86400)
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
+def test_layer2_sees_every_rclone_walk_the_table_refuses(mounts, policy,
+                                                         node_fs):
+    """The implication the shared matrix pins for CASES, for RCLONE_CASES."""
+    missed = []
+    for case_id, argv, cwd, _expected, _note in RCLONE_CASES:
+        real_cwd = resolve_cwd(cwd, node_fs)
+        if R.check(argv, real_cwd, mounts, policy) is None:
+            continue
+        hits, _unresolved, _err = reaper.traversal_roots(
+            _Proc(argv, real_cwd), mounts, policy)
+        if not hits:
+            missed.append(case_id)
+    assert missed == []
 
 
 def test_a_scoped_walk_past_budget_and_orphaned_is_an_orphan_traversal(

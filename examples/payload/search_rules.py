@@ -375,6 +375,28 @@ class Profile(object):
     root_mode   -- "leading"  : operands before the first flag (find's grammar)
                    "positional": operands anywhere, after skip_pos
                    "stdin"    : walks cwd only when stdin is a terminal (fzf)
+                   "subcommand": the first positional is a subcommand, and
+                                only the ones in `subcommands` walk; their
+                                local path operands are the roots, with no
+                                fall-back to the cwd (rclone, ADR-0042)
+    subcommands -- for root_mode "subcommand": {name: N}, the subcommands
+                   that read or write a local tree, each with the number of
+                   leading positionals that are words, not paths
+                   (`hashsum MD5 PATH` is 1)
+    subcommand_words -- {name: words}: optional leading words one walking
+                   subcommand may take in front of its paths, skipped when
+                   present (`dedupe newest PATH`). Per subcommand, because
+                   `rclone ls list` lists a directory named `list`
+    remote_operands -- an operand spelled `name:path`, with the first `:`
+                   before any `/`, names a remote and is not a local root.
+                   `:local:PATH` is the local backend and walks PATH.
+                   Measured on rclone 1.75.2
+    layer1      -- can the shim's sh grammar express this profile at all?
+                   False for rclone, whose subcommand grammar it does not
+                   model. Such a profile is never wrapped, whatever a site's
+                   `[shim].unwrapped` list says, and is not part of the
+                   default that list replaces; the hook and the reaper judge
+                   it from this table (ADR-0042)
     root_flags  -- flags whose value IS a root (fzf --walker-root)
     default_root-- what the tool walks when given no path
     exact_flags -- real options of THIS tool that consume no following token
@@ -509,7 +531,17 @@ class Profile(object):
                  depth_digits=None, fallback_needs_tty=False,
                  fallback_unless_readable_stdin=False,
                  stdin_pattern_flags=(),
-                 nopat_flags=(), nopat_off_flags=()):
+                 nopat_flags=(), nopat_off_flags=(), subcommands=None,
+                 subcommand_words=None, remote_operands=False, layer1=True):
+        assert (root_mode == "subcommand") == bool(subcommands), names
+        # A subcommand profile is never shimmed, so it must not claim to be.
+        assert layer1 or not wrapped, names
+        self.subcommands = dict(subcommands or {})
+        self.subcommand_words = {
+            name: frozenset(words)
+            for name, words in dict(subcommand_words or {}).items()}
+        self.remote_operands = remote_operands
+        self.layer1 = layer1
         # A bound by DEVICE rather than by depth. Depth was the only bound this
         # table recognized, so the standard way of steering a walk AWAY from an
         # expensive filesystem was invisible to it and `find / -xdev` -- which
@@ -1076,14 +1108,133 @@ PROFILES = (
                          "--preview-window", "--scroll-off", "--tabstop",
                          "--tiebreak", "--with-nth"),
             root_flags=("--walker-root",)),
+    # rclone. A transfer tool and not a search tool, but `rclone sync`,
+    # `check`, `ls*` and the rest list every directory under each local
+    # operand, which is the same metadata load as `find`, and a hung one
+    # holds its threads for as long as nobody notices. ADR-0042.
+    #
+    # Its grammar is a subcommand first, so it gets its own root_mode: only
+    # the subcommands below walk, and `mount`, `serve`, `rcd` and the
+    # like are left alone because they run for days by design. An operand
+    # naming a remote (`name:path`) is not a local root; `:local:PATH` is.
+    # With no local operand nothing is charged and there is no fall-back to
+    # the cwd: every walking subcommand requires its paths.
+    #
+    # Every local operand is charged whatever the flags say. `--files-from`
+    # with `--no-traverse` checks a list rather than listing a tree, and is
+    # still charged: a transfer that outlives the traversal budget on an
+    # expensive mount belongs in a batch job either way (ADR-0042).
+    #
+    # `--max-depth` is a value flag and NOT a bound: its default, -1, means
+    # unlimited, and as a depth value it would read as malformed, which this
+    # table allows (ADR-0042). `-x`/`--one-file-system` is a real device
+    # bound (`rclone help flags`).
+    #
+    # layer1=False: the shim has no subcommand grammar, so Layer 1 never
+    # wraps rclone; the agent hook and the reaper judge it from here.
+    #
+    # value_flags: every option `rclone help flags` and the walking
+    # subcommands' own help list with a value type, measured on rclone
+    # 1.75.2, less the backend options (`--s3-...` and the like, several
+    # hundred). Those are read as taking no value, so a backend option given
+    # its value as the next word has the value read as an operand: a
+    # relative value is then charged under the cwd. pflag does not abbreviate
+    # long options, so neither does this.
+    Profile(("rclone",),
+            always=True,
+            root_mode="subcommand",
+            subcommands={
+                "archive": 1, "bisync": 0, "cat": 0, "check": 0,
+                "checksum": 2, "convmv": 0, "copy": 0, "copyto": 0,
+                "cryptcheck": 0, "dedupe": 0, "delete": 0, "hashsum": 1,
+                "ls": 0, "lsd": 0, "lsf": 0, "lsjson": 0, "lsl": 0,
+                "md5sum": 0, "move": 0, "moveto": 0, "ncdu": 0,
+                "purge": 0, "rmdirs": 0, "sha1sum": 0, "size": 0,
+                "sync": 0, "tree": 0},
+            subcommand_words={"dedupe": (
+                "interactive", "skip", "first", "newest", "oldest",
+                "largest", "smallest", "rename", "list")},
+            remote_operands=True,
+            wrapped=False,
+            layer1=False,
+            device_flags=("-x", "--one-file-system"),
+            value_flags=(
+            "-C", "-F", "-f", "-s", "-t", "--backup-dir",
+            "--backup-dir1", "--backup-dir2", "--bind",
+            "--buffer-size", "--bwlimit", "--bwlimit-file",
+            "--ca-cert", "--check-filename", "--check-sync",
+            "--checkers", "--checkfile", "--client-cert",
+            "--client-key", "--client-pass", "--combined",
+            "--compare", "--compare-dest", "--config",
+            "--conflict-loser", "--conflict-resolve",
+            "--conflict-suffix", "--contimeout", "--copy-dest",
+            "--cpuprofile", "--dedupe-mode", "--default-time",
+            "--dest-after", "--differ", "--disable", "--dscp",
+            "--dump", "--error", "--exclude", "--exclude-from",
+            "--exclude-if-present", "--expect-continue-timeout",
+            "--files-from", "--files-from-raw", "--files-from0",
+            "--filter", "--filter-from", "--filters-file",
+            "--format", "--fs-cache-expire-duration",
+            "--fs-cache-expire-interval", "--group", "--hash",
+            "--hash-filter", "--header", "--header-download",
+            "--header-upload", "--include", "--include-from",
+            "--kv-lock-time", "--list-cutoff", "--log-file",
+            "--log-file-max-age", "--log-file-max-backups",
+            "--log-file-max-size", "--log-format", "--log-level",
+            "--low-level-retries", "--match", "--max-age",
+            "--max-backlog", "--max-buffer-memory",
+            "--max-connections", "--max-delete",
+            "--max-delete-size", "--max-depth", "--max-duration",
+            "--max-lock", "--max-size", "--max-stats-groups",
+            "--max-transfer", "--memprofile",
+            "--metadata-exclude", "--metadata-exclude-from",
+            "--metadata-filter", "--metadata-filter-from",
+            "--metadata-include", "--metadata-include-from",
+            "--metadata-mapper", "--metadata-set",
+            "--metrics-addr", "--metrics-allow-origin",
+            "--metrics-baseurl", "--metrics-cert",
+            "--metrics-client-ca", "--metrics-htpasswd",
+            "--metrics-key", "--metrics-max-header-bytes",
+            "--metrics-min-tls-version", "--metrics-pass",
+            "--metrics-realm", "--metrics-response-header",
+            "--metrics-salt", "--metrics-server-read-timeout",
+            "--metrics-server-write-timeout",
+            "--metrics-template", "--metrics-user",
+            "--metrics-user-from-header", "--min-age",
+            "--min-size", "--missing-on-dst", "--missing-on-src",
+            "--modify-window", "--multi-thread-chunk-size",
+            "--multi-thread-cutoff", "--multi-thread-streams",
+            "--multi-thread-write-buffer-size",
+            "--name-transform", "--order-by", "--output-file",
+            "--partial-suffix", "--password-command", "--rc-addr",
+            "--rc-allow-origin", "--rc-baseurl", "--rc-cert",
+            "--rc-client-ca", "--rc-files", "--rc-htpasswd",
+            "--rc-job-expire-duration",
+            "--rc-job-expire-interval", "--rc-key",
+            "--rc-max-header-bytes", "--rc-min-tls-version",
+            "--rc-pass", "--rc-realm", "--rc-response-header",
+            "--rc-salt", "--rc-server-read-timeout",
+            "--rc-server-write-timeout", "--rc-template",
+            "--rc-user", "--rc-user-from-header",
+            "--rc-web-fetch-url", "--resync-mode", "--retries",
+            "--retries-sleep", "--separator", "--stats",
+            "--stats-file-name-length", "--stats-log-level",
+            "--stats-one-line-date-format", "--stats-unit",
+            "--streaming-upload-cutoff", "--suffix",
+            "--syslog-facility", "--temp-dir", "--time-format",
+            "--timeformat", "--timeout", "--tpslimit",
+            "--tpslimit-burst", "--track-renames-strategy",
+            "--transfers", "--user-agent", "--workdir")),
 )
 
 PROFILE_BY_NAME = {name: p for p in PROFILES for name in p.names}
 
 # The table's own default for which tools Layer 1 leaves alone; a site's
-# `[shim].unwrapped` list replaces it at build time.
+# `[shim].unwrapped` list replaces it at build time. A profile the shim
+# cannot express (layer1=False) is not part of that choice: it is never
+# wrapped, so it is neither in this default nor ever in wrapped_profiles().
 DEFAULT_UNWRAPPED = frozenset(
-    name for p in PROFILES if not p.wrapped for name in p.names)
+    name for p in PROFILES if p.layer1 and not p.wrapped for name in p.names)
 
 
 def wrapped_profiles(unwrapped):
@@ -1099,7 +1250,8 @@ def wrapped_profiles(unwrapped):
     """
     unwrapped = set(unwrapped)
     return tuple(p for p in PROFILES
-                 if not any(name in unwrapped for name in p.names))
+                 if p.layer1
+                 and not any(name in unwrapped for name in p.names))
 
 
 def wrapped_names(unwrapped):
@@ -1749,12 +1901,90 @@ def _last_dir_action(profile, argv):
     return action
 
 
+def _subcommand_positionals(profile, argv):
+    """argv's positionals in order, each option and its value stepped over.
+
+    For root_mode "subcommand", whose options are pflag's: a long option
+    takes its value either glued with `=` or as the next word, a short one
+    glued or as the next word, short switches cluster, nothing abbreviates,
+    and `--` ends the options. Options may come before the subcommand
+    (`rclone -v copy A B`), so the subcommand is the first positional, not
+    argv[1].
+    """
+    out = []
+    i = 1
+    while i < len(argv):
+        token = argv[i]
+        if token == "--":
+            out.extend(argv[i + 1:])
+            break
+        if token.startswith("--"):
+            name, eq, _value = token.partition("=")
+            i += 2 if (not eq and name in profile.value_flags) else 1
+            continue
+        if token.startswith("-") and token != "-":
+            _letters, _vflag, _glued, wants_next = parse_short_cluster(
+                profile, token)
+            i += 2 if wants_next else 1
+            continue
+        out.append(token)
+        i += 1
+    return out
+
+
+def _local_operand(token):
+    """The local path an rclone operand names, or None for a remote.
+
+    Measured on rclone 1.75.2: `foo:bar`, `foo,x=1:bar` and `x y:z` are
+    remotes, because the first `:` comes before any `/`; `a/b:c` and
+    `./foo:bar` are local paths; `:local:d` is the local backend and lists
+    `d`, and `:local:` alone its working directory. A named remote whose
+    configured type is `local` cannot be told from argv and reads as a
+    remote (ADR-0042).
+    """
+    if token.startswith(":"):
+        spec, sep, path = token[1:].partition(":")
+        if sep and spec.split(",", 1)[0] == "local":
+            return path or "."
+        return None
+    head, sep, _rest = token.partition(":")
+    if sep and "/" not in head:
+        return None
+    return token
+
+
+def _subcommand_operands(profile, argv):
+    """(subcommand, local path operands) for root_mode "subcommand".
+
+    The operand list is None when the subcommand is not one that walks, or
+    there is none.
+    """
+    positionals = _subcommand_positionals(profile, argv)
+    if not positionals or positionals[0] not in profile.subcommands:
+        return (positionals[0] if positionals else None, None)
+    name = positionals[0]
+    operands = positionals[1 + profile.subcommands[name]:]
+    if operands and operands[0] in profile.subcommand_words.get(name, ()):
+        operands = operands[1:]
+    if profile.remote_operands:
+        operands = [_local_operand(t) for t in operands]
+        operands = [t for t in operands if t is not None]
+    return (name, operands)
+
+
 def is_traversal(profile, argv):
     """Does this invocation walk a directory tree at all?
 
     The fast path. `ps aux | grep sshd` is the overwhelming majority of grep
     calls on a login node and must not pay for a mount lookup.
     """
+    if profile.root_mode == "subcommand":
+        # Before `always`: only the walking subcommands traverse, and
+        # `rclone mount` or `rclone version` walks nothing. Nor does one
+        # whose operands are all remotes: it lists nothing on this node
+        # (ADR-0042).
+        return bool(_drop_empty_operands(
+            _subcommand_operands(profile, argv)[1] or []))
     if profile.dir_action_default is not None:
         # Order-sensitive: see _last_dir_action(). Checked BEFORE `always`,
         # because rgrep is grep -r under another name and `rgrep -d skip`
@@ -2439,6 +2669,12 @@ def roots(profile, argv, cwd, stdin_is_tty=True, fallback=True,
     answer, and telling them apart is the whole of
     unclaimed_absolute_root().
     """
+    if profile.root_mode == "subcommand":
+        # The local operands, and never a fall-back: every walking rclone
+        # subcommand requires its paths, and one naming only remotes walks
+        # nothing on this node (ADR-0042).
+        operands = _subcommand_operands(profile, argv)[1]
+        return _drop_empty_operands(operands or [])
     found = []
     positionals = []
     saw_pattern_flag = False

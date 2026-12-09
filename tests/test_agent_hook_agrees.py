@@ -31,7 +31,7 @@ import pytest
 import _node_helpers as _node
 from walk_blocker import __version__, config, paths, search_rules as R, stamp
 from walk_blocker.render import agent as render_agent
-from argv_cases import CASES, FAST_CWD
+from argv_cases import CASES, FAST_CWD, RCLONE_CASES
 from conftest import make_policy, resolve_cwd
 
 HOOK_SOURCE = os.path.join(paths.node_dir(), "agent", "hooks", "walk_blocker_hook.py")
@@ -118,6 +118,20 @@ def verdict(hook, payload, environ=None):
                          CASES, ids=[c[0] for c in CASES])
 def test_agent_hook_agrees(case_id, argv, cwd, expected, note, hook, mounts,
                            policy, node_fs):
+    real_cwd = resolve_cwd(cwd, node_fs)
+    table = R.check(argv, real_cwd, mounts, policy) is not None
+    assert table is expected, "%s: the table itself disagrees with the row" % case_id
+    got = verdict(hook, bash(shlex.join(argv), real_cwd))
+    assert (got == "deny") is expected, "%s: %s\nhook=%s table=%s" % (
+        case_id, note, got, table)
+
+
+@pytest.mark.parametrize("case_id,argv,cwd,expected,note",
+                         RCLONE_CASES, ids=[c[0] for c in RCLONE_CASES])
+def test_agent_hook_agrees_on_rclone(case_id, argv, cwd, expected, note, hook,
+                                     mounts, policy, node_fs):
+    """The hook judges rclone from the table, though the shim never wraps
+    it (ADR-0042)."""
     real_cwd = resolve_cwd(cwd, node_fs)
     table = R.check(argv, real_cwd, mounts, policy) is not None
     assert table is expected, "%s: the table itself disagrees with the row" % case_id
