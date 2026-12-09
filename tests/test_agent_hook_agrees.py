@@ -140,6 +140,19 @@ def test_agent_hook_agrees_on_rclone(case_id, argv, cwd, expected, note, hook,
         case_id, note, got, table)
 
 
+def test_a_site_unwrapped_list_does_not_switch_off_the_hook_for_rclone(
+        tmp_path, node_fs):
+    """`[shim].unwrapped_tools` is about Layer 1, which never wraps rclone,
+    so listing rclone there leaves the hook judging it (ADR-0042)."""
+    data = fixture_site_data(node_fs["mounts"])
+    data["shim"]["unwrapped_tools"] = ["fzf", "sk", "rclone"]
+    path = render_hook(str(tmp_path), data)
+    module = _node.load_module(path, "agent_hook_rclone_unwrapped")
+    assert "rclone" in module.UNWRAPPED_TOOLS
+    assert verdict(module, bash("rclone sync /scratch bk:")) == "deny"
+    assert verdict(module, bash("fzf")) is None
+
+
 # --------------------------------------------------------------------------
 # the hook's own reading
 # --------------------------------------------------------------------------

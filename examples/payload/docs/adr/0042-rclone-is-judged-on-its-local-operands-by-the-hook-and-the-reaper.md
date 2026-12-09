@@ -44,10 +44,12 @@ Four alternatives were on the table:
 ## Decision
 
 rclone gets a profile in the table with a new `root_mode`, `"subcommand"`.
-The first positional, after any options, is the subcommand. Only the
-subcommands listed in the profile walk; `mount`, `nfsmount`, `serve`,
-`rcd`, `gui` and every subcommand that touches one entry or none walk
-nothing. A walking subcommand's operands are its roots, after the words
+The subcommand is the first positional, after any options, that names one
+of rclone's commands; a word before it is the value of an option the table
+does not list, and is skipped. Only the subcommands listed in the profile
+walk. They include `touch`, whose `-R` touches every file under its operand;
+`mount`, `nfsmount`, `serve`, `rcd`, `gui` and the subcommands that act on
+one named entry (`mkdir`, `rcat`, `copyurl` and the like) walk nothing. A walking subcommand's operands are its roots, after the words
 some of them take first (`hashsum`'s hash name, `checksum`'s hash name and
 sum file, `archive`'s action, `dedupe`'s optional mode). There is no
 fall-back to the cwd.
@@ -80,11 +82,19 @@ or an `orphan_traversal` when its parent is init, and is signalled.
   would read as malformed, which the table allows. So the hook refuses a
   shallow rclone listing at a mount root that it would allow from `find`.
   The reaper is unaffected, because it does not consult depth bounds.
-- The option table holds every option rclone's own help lists with a value
-  type, less the backend options (`--s3-...` and several hundred like it).
-  A backend option given its value as the next word therefore has the value
-  read as an operand, and a relative value is charged under the cwd. pflag
-  does not abbreviate long options, so neither does the profile.
+- The option lists are rclone's own help, not typed by hand: the global
+  options every flag group but Backend types with a value, and each walking
+  subcommand's own typed options, in force only within it.
+  `tests/data/rclone-options.tsv`, written by `tools/rclone_options.py`,
+  holds that help, and a test holds the lists to it. Backend options
+  (`--s3-...` and several hundred like it) are not listed. Before the
+  subcommand, a backend option's value is skipped as an unknown word; after
+  it, a backend option given its value as the next word has the value read
+  as an operand, and a relative value is charged under the cwd. pflag does
+  not abbreviate long options, so neither does the profile.
+- `rclone touch FILE` is charged like `touch -R`, so a single-file touch at
+  or near an expensive mount's root, or with a relative operand from such a
+  cwd, is refused by the hook.
 - A named remote whose configured type is `local` reads as a remote: its
   type lives in the user's rclone config, which neither layer reads.
 - rclone has no shim, so `rclone` is never linked into the shim's
@@ -96,10 +106,13 @@ or an `orphan_traversal` when its parent is init, and is signalled.
 
 ## Re-measure when
 
-A new rclone release adds a subcommand, a value-taking option or a change to
-how it tells a remote from a path. Run `rclone help flags` and each walking
-subcommand's `--help` against the profile's lists, and run `rclone lsf` on
-each operand shape in `test_rclone_local_operand`.
+A new rclone release adds a command, a value-taking option, a recursive
+switch on a non-walking subcommand, or a change to how it tells a remote
+from a path. With that rclone first on PATH, run
+`python3 tools/rclone_options.py > tests/data/rclone-options.tsv`, then copy
+what `test_rclone_option_lists_match_the_snapshot` reports into the profile,
+check each non-walking subcommand's `--help` for a recursive switch, and run
+`rclone lsf` on each operand shape in `test_rclone_local_operand`.
 
 ## Site config touched
 

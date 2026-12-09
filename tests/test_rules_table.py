@@ -995,7 +995,7 @@ def test_rclone_rule_table(case_id, argv, cwd, expected, note, mounts, policy,
 
 
 def test_rclone_cases_use_fixture_paths_only():
-    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive", "/")
+    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive")
     for case_id, _argv, cwd, _expected, _note in RCLONE_CASES:
         assert cwd == FAST_CWD or cwd.startswith(fixture_prefixes), case_id
         assert "/mnt" not in cwd, case_id
@@ -1013,7 +1013,7 @@ def test_rclone_is_never_wrapped_whatever_the_site_lists():
 
 @pytest.mark.parametrize("subcommand", ["mount", "nfsmount", "serve", "rcd",
                                         "gui", "rc", "version", "config",
-                                        "touch", "mkdir", "rcat", "copyurl"])
+                                        "mkdir", "rcat", "copyurl"])
 def test_rclone_non_walking_subcommands(subcommand):
     profile = R.PROFILE_BY_NAME["rclone"]
     argv = ["rclone", subcommand, "/scratch"]
@@ -1039,3 +1039,46 @@ def test_rclone_subcommand_profile_cannot_claim_layer1():
                   layer1=False, wrapped=True)
     with pytest.raises(AssertionError):
         R.Profile(("x",), root_mode="subcommand")
+
+
+def test_rclone_tree_level_charges_only_the_root():
+    profile = R.PROFILE_BY_NAME["rclone"]
+    argv = ["rclone", "tree", "--level", "2", "/scratch"]
+    assert R.roots(profile, argv, "/var/tmp") == ["/scratch"]
+
+
+def _rclone_snapshot():
+    """tests/data/rclone-options.tsv, written by tools/rclone_options.py."""
+    path = os.path.join(ROOT, "tests", "data", "rclone-options.tsv")
+    commands, typed, switches = set(), {}, {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            row = line.rstrip("\n").split("\t")
+            if row[0] == "command":
+                commands.add(row[1])
+                continue
+            _kind, scope, short, long_, kind = row
+            names = {n for n in (short, long_) if n != "-"}
+            into = switches if kind == "-" else typed
+            into.setdefault(scope, set()).update(names)
+    return commands, typed, switches
+
+
+def test_rclone_option_lists_match_the_snapshot():
+    """Every value option the snapshot types is listed, globally or for its
+    subcommand, and nothing else is: a switch listed as taking a value
+    swallows the operand after it (`tree -s /big`), and a value option left
+    out has its value charged as a root (`cat --head 100 r:f`). The
+    snapshot is rclone's own help, so the lists are measured, not typed."""
+    commands, typed, switches = _rclone_snapshot()
+    profile = R.PROFILE_BY_NAME["rclone"]
+    assert profile.known_subcommands == commands
+    assert set(profile.subcommands) <= commands
+    assert set(profile.value_flags) == typed["global"]
+    assert not set(profile.value_flags) & switches.get("global", set())
+    for name in profile.subcommands:
+        assert profile.subcommand_value_flags.get(name, frozenset()) == (
+            typed.get(name, set())), name
+    assert set(profile.subcommand_value_flags) <= set(profile.subcommands)

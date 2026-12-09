@@ -387,6 +387,15 @@ class Profile(object):
                    subcommand may take in front of its paths, skipped when
                    present (`dedupe newest PATH`). Per subcommand, because
                    `rclone ls list` lists a directory named `list`
+    known_subcommands -- for root_mode "subcommand": every subcommand the
+                   tool has, walking or not. The subcommand is the first
+                   positional that names one; a word before it is an
+                   option's value this table does not know, and is skipped
+    subcommand_value_flags -- {name: flags}: options that take a value only
+                   within one subcommand (`tree -o FILE`), in force once
+                   that subcommand is read. A letter that takes a value in
+                   one subcommand can be a switch in another: `lsf -s SEP`,
+                   `tree -s`
     remote_operands -- an operand spelled `name:path`, with the first `:`
                    before any `/`, names a remote and is not a local root.
                    `:local:PATH` is the local backend and walks PATH.
@@ -394,7 +403,7 @@ class Profile(object):
     layer1      -- can the shim's sh grammar express this profile at all?
                    False for rclone, whose subcommand grammar it does not
                    model. Such a profile is never wrapped, whatever a site's
-                   `[shim].unwrapped` list says, and is not part of the
+                   `[shim].unwrapped_tools` list says, and is not part of the
                    default that list replaces; the hook and the reaper judge
                    it from this table (ADR-0042)
     root_flags  -- flags whose value IS a root (fzf --walker-root)
@@ -513,8 +522,8 @@ class Profile(object):
                    plugin, where a refusal is an invisible no-op
                    rather than a teaching moment -- unlike a refusal typed at
                    a prompt. This is the table's default; the site's
-                   `[shim].unwrapped` list is what wrapped_names() actually
-                   applies, and it never touches PROFILES/PROFILE_BY_NAME, so
+                   `[shim].unwrapped_tools` list is what wrapped_names()
+                   actually applies, and it never touches PROFILES/PROFILE_BY_NAME, so
                    Layer 2 (the reaper, keyed on PROFILE_BY_NAME) sees every
                    profile regardless.
     """
@@ -532,8 +541,18 @@ class Profile(object):
                  fallback_unless_readable_stdin=False,
                  stdin_pattern_flags=(),
                  nopat_flags=(), nopat_off_flags=(), subcommands=None,
-                 subcommand_words=None, remote_operands=False, layer1=True):
+                 subcommand_words=None, remote_operands=False, layer1=True,
+                 known_subcommands=(), subcommand_value_flags=None):
         assert (root_mode == "subcommand") == bool(subcommands), names
+        assert set(subcommands or ()) <= set(known_subcommands), names
+        for flags in (subcommand_value_flags or {}).values():
+            # `("--x")` is a string, and every `in` against it a substring
+            # test: the snapshot test would pass a list that is not one.
+            assert isinstance(flags, tuple), (names, flags)
+        self.known_subcommands = frozenset(known_subcommands)
+        self.subcommand_value_flags = {
+            name: frozenset(flags)
+            for name, flags in dict(subcommand_value_flags or {}).items()}
         # A subcommand profile is never shimmed, so it must not claim to be.
         assert layer1 or not wrapped, names
         self.subcommands = dict(subcommands or {})
@@ -1133,13 +1152,21 @@ PROFILES = (
     # layer1=False: the shim has no subcommand grammar, so Layer 1 never
     # wraps rclone; the agent hook and the reaper judge it from here.
     #
-    # value_flags: every option `rclone help flags` and the walking
-    # subcommands' own help list with a value type, measured on rclone
-    # 1.75.2, less the backend options (`--s3-...` and the like, several
-    # hundred). Those are read as taking no value, so a backend option given
-    # its value as the next word has the value read as an operand: a
-    # relative value is then charged under the cwd. pflag does not abbreviate
-    # long options, so neither does this.
+    # The subcommand is the first positional naming any rclone command
+    # (known_subcommands), so the value of an option this table does not
+    # list, before the subcommand, is skipped rather than read as one.
+    #
+    # value_flags are the global options `rclone help flags` types with a
+    # value, every group but Backend; subcommand_value_flags are each walking
+    # subcommand's own typed options, in force once it is read, because a
+    # letter can take a value in one (`lsf -s SEP`) and be a switch in
+    # another (`tree -s`). Both are copied from tests/data/rclone-options.tsv,
+    # written by tools/rclone_options.py from rclone 1.75.2's own help, and
+    # test_rclone_option_lists_match_the_snapshot holds them to it. Backend
+    # options (`--s3-...`, several hundred) are not listed: one given its
+    # value as the next word after the subcommand has that value read as an
+    # operand, charged under the cwd when relative. pflag does not
+    # abbreviate long options, so neither does this.
     Profile(("rclone",),
             always=True,
             root_mode="subcommand",
@@ -1150,7 +1177,7 @@ PROFILES = (
                 "ls": 0, "lsd": 0, "lsf": 0, "lsjson": 0, "lsl": 0,
                 "md5sum": 0, "move": 0, "moveto": 0, "ncdu": 0,
                 "purge": 0, "rmdirs": 0, "sha1sum": 0, "size": 0,
-                "sync": 0, "tree": 0},
+                "sync": 0, "touch": 0, "tree": 0},
             subcommand_words={"dedupe": (
                 "interactive", "skip", "first", "newest", "oldest",
                 "largest", "smallest", "rename", "list")},
@@ -1159,78 +1186,179 @@ PROFILES = (
             layer1=False,
             device_flags=("-x", "--one-file-system"),
             value_flags=(
-            "-C", "-F", "-f", "-s", "-t", "--backup-dir",
-            "--backup-dir1", "--backup-dir2", "--bind",
-            "--buffer-size", "--bwlimit", "--bwlimit-file",
-            "--ca-cert", "--check-filename", "--check-sync",
-            "--checkers", "--checkfile", "--client-cert",
-            "--client-key", "--client-pass", "--combined",
-            "--compare", "--compare-dest", "--config",
-            "--conflict-loser", "--conflict-resolve",
-            "--conflict-suffix", "--contimeout", "--copy-dest",
-            "--cpuprofile", "--dedupe-mode", "--default-time",
-            "--dest-after", "--differ", "--disable", "--dscp",
-            "--dump", "--error", "--exclude", "--exclude-from",
-            "--exclude-if-present", "--expect-continue-timeout",
-            "--files-from", "--files-from-raw", "--files-from0",
-            "--filter", "--filter-from", "--filters-file",
-            "--format", "--fs-cache-expire-duration",
-            "--fs-cache-expire-interval", "--group", "--hash",
-            "--hash-filter", "--header", "--header-download",
-            "--header-upload", "--include", "--include-from",
-            "--kv-lock-time", "--list-cutoff", "--log-file",
-            "--log-file-max-age", "--log-file-max-backups",
-            "--log-file-max-size", "--log-format", "--log-level",
-            "--low-level-retries", "--match", "--max-age",
-            "--max-backlog", "--max-buffer-memory",
-            "--max-connections", "--max-delete",
-            "--max-delete-size", "--max-depth", "--max-duration",
-            "--max-lock", "--max-size", "--max-stats-groups",
-            "--max-transfer", "--memprofile",
-            "--metadata-exclude", "--metadata-exclude-from",
-            "--metadata-filter", "--metadata-filter-from",
-            "--metadata-include", "--metadata-include-from",
-            "--metadata-mapper", "--metadata-set",
-            "--metrics-addr", "--metrics-allow-origin",
-            "--metrics-baseurl", "--metrics-cert",
-            "--metrics-client-ca", "--metrics-htpasswd",
-            "--metrics-key", "--metrics-max-header-bytes",
-            "--metrics-min-tls-version", "--metrics-pass",
-            "--metrics-realm", "--metrics-response-header",
-            "--metrics-salt", "--metrics-server-read-timeout",
-            "--metrics-server-write-timeout",
-            "--metrics-template", "--metrics-user",
-            "--metrics-user-from-header", "--min-age",
-            "--min-size", "--missing-on-dst", "--missing-on-src",
-            "--modify-window", "--multi-thread-chunk-size",
-            "--multi-thread-cutoff", "--multi-thread-streams",
-            "--multi-thread-write-buffer-size",
-            "--name-transform", "--order-by", "--output-file",
-            "--partial-suffix", "--password-command", "--rc-addr",
-            "--rc-allow-origin", "--rc-baseurl", "--rc-cert",
-            "--rc-client-ca", "--rc-files", "--rc-htpasswd",
-            "--rc-job-expire-duration",
-            "--rc-job-expire-interval", "--rc-key",
-            "--rc-max-header-bytes", "--rc-min-tls-version",
-            "--rc-pass", "--rc-realm", "--rc-response-header",
-            "--rc-salt", "--rc-server-read-timeout",
-            "--rc-server-write-timeout", "--rc-template",
-            "--rc-user", "--rc-user-from-header",
-            "--rc-web-fetch-url", "--resync-mode", "--retries",
-            "--retries-sleep", "--separator", "--stats",
-            "--stats-file-name-length", "--stats-log-level",
-            "--stats-one-line-date-format", "--stats-unit",
-            "--streaming-upload-cutoff", "--suffix",
-            "--syslog-facility", "--temp-dir", "--time-format",
-            "--timeformat", "--timeout", "--tpslimit",
-            "--tpslimit-burst", "--track-renames-strategy",
-            "--transfers", "--user-agent", "--workdir")),
+                "-f", "--backup-dir", "--bind",
+                "--buffer-size", "--bwlimit",
+                "--bwlimit-file", "--ca-cert", "--cache-dir",
+                "--checkers", "--client-cert", "--client-key",
+                "--client-pass", "--color", "--compare-dest",
+                "--config", "--contimeout", "--copy-dest",
+                "--cpuprofile", "--cutoff-mode",
+                "--default-time", "--disable", "--dscp",
+                "--dump", "--exclude", "--exclude-from",
+                "--exclude-if-present",
+                "--expect-continue-timeout", "--files-from",
+                "--files-from-raw", "--files-from0",
+                "--filter", "--filter-from",
+                "--fs-cache-expire-duration",
+                "--fs-cache-expire-interval", "--hash-filter",
+                "--header", "--header-download",
+                "--header-upload", "--http-proxy",
+                "--include", "--include-from",
+                "--kv-lock-time", "--list-cutoff",
+                "--log-file", "--log-file-max-age",
+                "--log-file-max-backups",
+                "--log-file-max-size", "--log-format",
+                "--log-level", "--low-level-retries",
+                "--max-age", "--max-backlog",
+                "--max-buffer-memory", "--max-connections",
+                "--max-delete", "--max-delete-size",
+                "--max-depth", "--max-duration", "--max-size",
+                "--max-stats-groups", "--max-transfer",
+                "--memprofile", "--metadata-exclude",
+                "--metadata-exclude-from",
+                "--metadata-filter", "--metadata-filter-from",
+                "--metadata-include",
+                "--metadata-include-from",
+                "--metadata-mapper", "--metadata-set",
+                "--metrics-addr", "--metrics-allow-origin",
+                "--metrics-baseurl", "--metrics-cert",
+                "--metrics-client-ca", "--metrics-htpasswd",
+                "--metrics-key", "--metrics-max-header-bytes",
+                "--metrics-min-tls-version", "--metrics-pass",
+                "--metrics-realm",
+                "--metrics-response-header", "--metrics-salt",
+                "--metrics-server-read-timeout",
+                "--metrics-server-write-timeout",
+                "--metrics-template", "--metrics-user",
+                "--metrics-user-from-header", "--min-age",
+                "--min-size", "--modify-window",
+                "--multi-thread-chunk-size",
+                "--multi-thread-cutoff",
+                "--multi-thread-streams",
+                "--multi-thread-write-buffer-size",
+                "--name-transform", "--order-by",
+                "--partial-suffix", "--password-command",
+                "--rc-addr", "--rc-allow-origin",
+                "--rc-baseurl", "--rc-cert", "--rc-client-ca",
+                "--rc-files", "--rc-htpasswd",
+                "--rc-job-expire-duration",
+                "--rc-job-expire-interval", "--rc-key",
+                "--rc-max-header-bytes",
+                "--rc-min-tls-version", "--rc-pass",
+                "--rc-realm", "--rc-response-header",
+                "--rc-salt", "--rc-server-read-timeout",
+                "--rc-server-write-timeout", "--rc-template",
+                "--rc-user", "--rc-user-from-header",
+                "--rc-web-fetch-url", "--retries",
+                "--retries-sleep", "--stats",
+                "--stats-file-name-length",
+                "--stats-log-level",
+                "--stats-one-line-date-format",
+                "--stats-unit", "--streaming-upload-cutoff",
+                "--suffix", "--syslog-facility", "--temp-dir",
+                "--timeout", "--tpslimit", "--tpslimit-burst",
+                "--track-renames-strategy", "--transfers",
+                "--user-agent"),
+            subcommand_value_flags={
+                "archive": (
+                    "--format", "--prefix"),
+                "bisync": (
+                    "--backup-dir1", "--backup-dir2",
+                    "--check-filename", "--check-sync",
+                    "--compare", "--conflict-loser",
+                    "--conflict-resolve",
+                    "--conflict-suffix", "--filters-file",
+                    "--max-lock", "--resync-mode",
+                    "--workdir"),
+                "cat": (
+                    "--count", "--head", "--offset",
+                    "--separator", "--tail"),
+                "check": (
+                    "-C", "--checkfile", "--combined",
+                    "--differ", "--error", "--match",
+                    "--missing-on-dst", "--missing-on-src"),
+                "checksum": (
+                    "--combined", "--differ", "--error",
+                    "--match", "--missing-on-dst",
+                    "--missing-on-src"),
+                "copy": (
+                    "-F", "-s", "-t", "--combined",
+                    "--dest-after", "--differ", "--error",
+                    "--format", "--hash", "--match",
+                    "--missing-on-dst",
+                    "--missing-on-src", "--separator",
+                    "--timeformat"),
+                "copyto": (
+                    "-F", "-s", "-t", "--combined",
+                    "--dest-after", "--differ", "--error",
+                    "--format", "--hash", "--match",
+                    "--missing-on-dst",
+                    "--missing-on-src", "--separator",
+                    "--timeformat"),
+                "cryptcheck": (
+                    "--combined", "--differ", "--error",
+                    "--match", "--missing-on-dst",
+                    "--missing-on-src"),
+                "dedupe": (
+                    "--dedupe-mode",),
+                "hashsum": (
+                    "-C", "--checkfile", "--output-file"),
+                "lsf": (
+                    "-F", "-s", "-t", "--format",
+                    "--hash", "--separator",
+                    "--time-format"),
+                "lsjson": (
+                    "--hash-type",),
+                "md5sum": (
+                    "-C", "--checkfile", "--output-file"),
+                "move": (
+                    "-F", "-s", "-t", "--combined",
+                    "--dest-after", "--differ", "--error",
+                    "--format", "--hash", "--match",
+                    "--missing-on-dst",
+                    "--missing-on-src", "--separator",
+                    "--timeformat"),
+                "moveto": (
+                    "-F", "-s", "-t", "--combined",
+                    "--dest-after", "--differ", "--error",
+                    "--format", "--hash", "--match",
+                    "--missing-on-dst",
+                    "--missing-on-src", "--separator",
+                    "--timeformat"),
+                "sha1sum": (
+                    "-C", "--checkfile", "--output-file"),
+                "sync": (
+                    "-F", "-s", "-t", "--combined",
+                    "--dest-after", "--differ", "--error",
+                    "--format", "--hash", "--match",
+                    "--missing-on-dst",
+                    "--missing-on-src", "--separator",
+                    "--timeformat"),
+                "touch": (
+                    "-t", "--timestamp"),
+                "tree": (
+                    "-o", "--level", "--output", "--sort"),
+            },
+            known_subcommands=(
+                "about", "archive", "authorize", "backend",
+                "bisync", "cat", "check", "checksum",
+                "cleanup", "completion", "config", "convmv",
+                "copy", "copyto", "copyurl", "cryptcheck",
+                "cryptdecode", "dedupe", "delete",
+                "deletefile", "gendocs", "gitannex", "gui",
+                "hashsum", "help", "link", "listremotes",
+                "ls", "lsd", "lsf", "lsjson", "lsl", "md5sum",
+                "mkdir", "mount", "move", "moveto", "ncdu",
+                "nfsmount", "obscure", "purge", "rc", "rcat",
+                "rcd", "rmdir", "rmdirs", "selfupdate",
+                "serve", "settier", "sha1sum", "size", "sync",
+                "test", "touch", "tree", "version")),
 )
 
 PROFILE_BY_NAME = {name: p for p in PROFILES for name in p.names}
 
 # The table's own default for which tools Layer 1 leaves alone; a site's
-# `[shim].unwrapped` list replaces it at build time. A profile the shim
+# `[shim].unwrapped_tools` list replaces it at build time. A profile the shim
 # cannot express (layer1=False) is not part of that choice: it is never
 # wrapped, so it is neither in this default nor ever in wrapped_profiles().
 DEFAULT_UNWRAPPED = frozenset(
@@ -1902,34 +2030,59 @@ def _last_dir_action(profile, argv):
 
 
 def _subcommand_positionals(profile, argv):
-    """argv's positionals in order, each option and its value stepped over.
+    """(subcommand, the positionals after it), options stepped over.
 
     For root_mode "subcommand", whose options are pflag's: a long option
     takes its value either glued with `=` or as the next word, a short one
     glued or as the next word, short switches cluster, nothing abbreviates,
     and `--` ends the options. Options may come before the subcommand
-    (`rclone -v copy A B`), so the subcommand is the first positional, not
-    argv[1].
+    (`rclone -v copy A B`), so the subcommand is the first positional that
+    names one of `known_subcommands`, walking or not. A word before it is
+    the value of an option this table does not list (a backend option,
+    say) and is skipped: taking it as the subcommand hid
+    `rclone --s3-region R sync /big s3:b` from both layers. Once the
+    subcommand is read, its own value options join the global ones.
+    Returns (None, []) when no known subcommand appears.
     """
+    subcommand = None
+    value_flags = frozenset(profile.value_flags)
     out = []
     i = 1
     while i < len(argv):
         token = argv[i]
         if token == "--":
-            out.extend(argv[i + 1:])
+            rest = argv[i + 1:]
+            if subcommand is None:
+                for j, word in enumerate(rest):
+                    if word in profile.known_subcommands:
+                        return (word, list(rest[j + 1:]))
+                return (None, [])
+            out.extend(rest)
             break
         if token.startswith("--"):
             name, eq, _value = token.partition("=")
-            i += 2 if (not eq and name in profile.value_flags) else 1
+            i += 2 if (not eq and name in value_flags) else 1
             continue
         if token.startswith("-") and token != "-":
-            _letters, _vflag, _glued, wants_next = parse_short_cluster(
-                profile, token)
-            i += 2 if wants_next else 1
+            # A cluster: the first letter that takes a value takes the rest
+            # of the token, or the next word when the token ends there.
+            letters = token[1:]
+            for k, letter in enumerate(letters):
+                if "-" + letter in value_flags:
+                    if k == len(letters) - 1:
+                        i += 1
+                    break
+            i += 1
             continue
-        out.append(token)
+        if subcommand is None:
+            if token in profile.known_subcommands:
+                subcommand = token
+                value_flags = value_flags | profile.subcommand_value_flags.get(
+                    token, frozenset())
+        else:
+            out.append(token)
         i += 1
-    return out
+    return (subcommand, out)
 
 
 def _local_operand(token):
@@ -1959,11 +2112,10 @@ def _subcommand_operands(profile, argv):
     The operand list is None when the subcommand is not one that walks, or
     there is none.
     """
-    positionals = _subcommand_positionals(profile, argv)
-    if not positionals or positionals[0] not in profile.subcommands:
-        return (positionals[0] if positionals else None, None)
-    name = positionals[0]
-    operands = positionals[1 + profile.subcommands[name]:]
+    name, positionals = _subcommand_positionals(profile, argv)
+    if name not in profile.subcommands:
+        return (name, None)
+    operands = positionals[profile.subcommands[name]:]
     if operands and operands[0] in profile.subcommand_words.get(name, ()):
         operands = operands[1:]
     if profile.remote_operands:
