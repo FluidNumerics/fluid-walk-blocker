@@ -375,7 +375,8 @@ class Profile(object):
     root_mode   -- "leading"  : operands before the first flag (find's grammar)
                    "positional": operands anywhere, after skip_pos
                    "stdin"    : walks cwd only when stdin is a terminal (fzf)
-                   "subcommand": the first positional is a subcommand, and
+                   "subcommand": the first positional naming one of
+                                known_subcommands is the subcommand, and
                                 only the ones in `subcommands` walk; their
                                 local path operands are the roots, with no
                                 fall-back to the cwd (rclone, ADR-0042)
