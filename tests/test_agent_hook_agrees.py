@@ -150,7 +150,8 @@ def test_a_site_unwrapped_list_does_not_switch_off_the_hook_for_rclone(
     module = _node.load_module(path, "agent_hook_rclone_unwrapped")
     assert "rclone" in module.UNWRAPPED_TOOLS
     assert verdict(module, bash("rclone sync /scratch bk:")) == "deny"
-    assert verdict(module, bash("fzf")) is None
+    assert verdict(module, bash("fzf", "/scratch")) is None
+    assert verdict(module, bash("sk", "/scratch")) is None
 
 
 # --------------------------------------------------------------------------
