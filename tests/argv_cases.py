@@ -1974,4 +1974,15 @@ RCLONE_CASES = [
      "/var/tmp", REFUSE, "touch -R touches every file under the root"),
     ("rclone-touch-one-file", ["rclone", "touch", "/scratch/f"],
      "/var/tmp", REFUSE, "charged without -R too (ADR-0042)"),
+    # A short option's value glued into a cluster ends the cluster.
+    ("rclone-lsf-glued-F-cluster", ["rclone", "lsf", "-Fpt", "/scratch"],
+     "/var/tmp", REFUSE, "-F takes the glued value pt; /scratch is the root"),
+    # The subcommand is a known one, walking or not.
+    ("rclone-config-create-remote-named-ls",
+     ["rclone", "config", "create", "ls", "local"], "/scratch", ALLOW,
+     "config is the subcommand; ls is a remote name"),
+    # `--` before the subcommand: rclone refuses it; the table charges it.
+    ("rclone-dashdash-before-subcommand",
+     ["rclone", "--", "copy", "/scratch", "bk:"], "/var/tmp", REFUSE,
+     "rclone rejects this call; the table charges it, which costs nothing"),
 ]

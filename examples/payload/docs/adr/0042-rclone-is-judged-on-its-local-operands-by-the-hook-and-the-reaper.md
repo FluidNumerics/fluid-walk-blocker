@@ -46,7 +46,7 @@ Four alternatives were on the table:
 rclone gets a profile in the table with a new `root_mode`, `"subcommand"`.
 The subcommand is the first positional, after any options, that names one
 of rclone's commands; a word before it is the value of an option the table
-does not list, and is skipped. Only the subcommands listed in the profile
+does not list, and is skipped. A switch of the subcommand placed before it (`rclone -R lsf DIR`) is read as a switch; rclone instead takes the next word as its value and rejects the call (`unknown command`, exit 2), so the table's refusal of it costs nothing. Only the subcommands listed in the profile
 walk. They include `touch`, whose `-R` touches every file under its operand;
 `mount`, `nfsmount`, `serve`, `rcd`, `gui` and the subcommands that act on
 one named entry (`mkdir`, `rcat`, `copyurl` and the like) walk nothing. A walking subcommand's operands are its roots, after the words

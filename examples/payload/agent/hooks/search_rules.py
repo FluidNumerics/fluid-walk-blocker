@@ -2035,12 +2035,18 @@ def _subcommand_positionals(profile, argv):
     For root_mode "subcommand", whose options are pflag's: a long option
     takes its value either glued with `=` or as the next word, a short one
     glued or as the next word, short switches cluster, nothing abbreviates,
-    and `--` ends the options. Options may come before the subcommand
+    and `--` ends the options. Before the subcommand rclone rejects `--`
+    (usage, exit 2); this scan reads on past it and charges the call, which
+    rclone refuses anyway. Options may come before the subcommand
     (`rclone -v copy A B`), so the subcommand is the first positional that
     names one of `known_subcommands`, walking or not. A word before it is
     the value of an option this table does not list (a backend option,
     say) and is skipped: taking it as the subcommand hid
-    `rclone --s3-region R sync /big s3:b` from both layers. Once the
+    `rclone --s3-region R sync /big s3:b` from both layers. A switch of
+    the subcommand placed before it (`rclone -R lsf DIR`) is read as a
+    switch; rclone instead takes the next word as its value and rejects the
+    call (`unknown command`, exit 2), so the table's refusal of it costs
+    nothing. Once the
     subcommand is read, its own value options join the global ones.
     Returns (None, []) when no known subcommand appears.
     """
