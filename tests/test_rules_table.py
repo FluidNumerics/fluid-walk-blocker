@@ -604,15 +604,32 @@ def test_a_predicate_value_is_not_an_unclaimed_root(expr):
             prof, [tool, "-name", "x"] + expr) is None
 
 
-def test_an_absolute_word_after_a_claimed_value_is_still_unclaimed():
+@pytest.mark.parametrize("tool", ["find", "bfs"])
+def test_an_absolute_word_after_a_claimed_value_is_still_unclaimed(tool):
     """A predicate claims only its own value: an absolute word after it,
-    which find would reject as a path after the expression, stays
-    suspicious."""
-    prof = R.PROFILE_BY_NAME["find"]
+    which find rejects as a path after the expression and bfs walks,
+    stays suspicious."""
+    prof = R.PROFILE_BY_NAME[tool]
     assert R.unclaimed_absolute_root(
-        prof, ["find", "-newer", "/r", "/big"]) == "/big"
+        prof, [tool, "-newer", "/r", "/big"]) == "/big"
     assert R.unclaimed_absolute_root(
-        prof, ["find", "-fprintf", "/o", "%p", "/big"]) == "/big"
+        prof, [tool, "-fprintf", "/o", "%p", "/big"]) == "/big"
+
+
+@pytest.mark.parametrize("argv, word", [
+    (["bfs", "-depth", "/big"], "/big"),
+    (["bfs", "-depth", "2", "/big"], "/big"),
+    (["bfs", "-exit", "/big"], "/big"),
+    (["bfs", "-files0-from", "/list"], "/list"),
+    (["bfs", "-name", "x", "-f", "/big"], "/big"),
+    (["bfs", "-exec", "echo", "{}", "+", "/big"], "/big"),
+])
+def test_a_predicate_left_out_of_the_arity_table_claims_nothing(argv, word):
+    """bfs walks a path after the expression, and -depth, -exit (optional
+    argument) and -files0-from (its value names the roots) are left out of
+    FIND_PREDICATE_ARITY on purpose: the word after them stays unclaimed."""
+    prof = R.PROFILE_BY_NAME["bfs"]
+    assert R.unclaimed_absolute_root(prof, argv) == word
 
 
 def test_roots_can_report_what_it_actually_charged():
