@@ -1667,6 +1667,64 @@ def test_rg_with_a_path_is_judged_whatever_its_stdin(shim_env):
     assert piped.returncode == R.EXIT_REFUSED, piped.stderr.decode()
 
 
+def _stdin_fd(kind, tmp_path):
+    """An open fd of one kind, for the shim's stdin. The anonymous inodes
+    come from libc, since os.eventfd is new in Python 3.10."""
+    import ctypes
+    import select
+    if kind == "epoll":
+        epoll = select.epoll()
+        fd = os.dup(epoll.fileno())
+        epoll.close()
+    elif kind in ("eventfd", "inotify"):
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.eventfd(0, 0) if kind == "eventfd" else libc.inotify_init1(0)
+        assert fd >= 0, "%s could not be made: errno %d" % (kind, ctypes.get_errno())
+    else:
+        feed = tmp_path / kind
+        feed.write_bytes(b"" if kind == "empty-file" else b"error\n")
+        fd = os.open(str(feed), os.O_RDONLY)
+    return fd
+
+
+@pytest.mark.parametrize("shell", ("dash", "bash"))
+@pytest.mark.parametrize("kind, walks", [("epoll", True), ("eventfd", True),
+                                         ("inotify", True), ("empty-file", True),
+                                         ("file", False)])
+def test_rg_on_an_anonymous_inode_or_an_empty_file_walks_the_cwd(
+        shell, kind, walks, shim_env, mounts, policy, node_fs, tmp_path):
+    """#295. rg walks the cwd when stdin is an anonymous inode (epoll,
+    eventfd, inotify): file type 0. bash's `-f` is true for type 0 and
+    dash's is not, so the shim allowed the walk under bash-as-sh alone; both
+    shells are run. An anonymous inode's size is 0, and the shim tells it
+    apart with `-s`, so an empty regular file is judged a walk as well -- a
+    refusal where rg would read 0 bytes, accepted in ADR-0041. A non-empty
+    file is the control. The table is asked the same question with the
+    answer the reaper reads for the same fd."""
+    from conftest import shim_invocation
+
+    real = shutil.which(shell)
+    if real is None:
+        pytest.skip("%s is not installed" % shell)
+    argv = ["rg", "error"]
+    command, environ, real_cwd = shim_invocation(shim_env, argv, cwd=FAST_CWD)
+    fd = _stdin_fd(kind, tmp_path)
+    try:
+        result = subprocess.run([real] + command, stdin=fd, capture_output=True,
+                                env=environ, cwd=real_cwd)
+    finally:
+        os.close(fd)
+    if walks:
+        assert result.returncode == R.EXIT_REFUSED, (
+            "%s on stdin under %s was not judged a walk: %s"
+            % (kind, shell, result.stderr.decode()))
+    else:
+        assert result.returncode == 0, result.stderr.decode()
+    verdict = R.check(argv, resolve_cwd(FAST_CWD, node_fs), mounts, policy,
+                      stdin_is_tty=False, stdin_is_readable=not walks)
+    assert (verdict is not None) == walks, (kind, verdict)
+
+
 def test_du_x_names_an_exclude_file_not_a_root(shim_env, mounts, policy, node_fs):
     """`du -X FILE DIR` reads FILE as a list of patterns, as --exclude-from
     does. Charging FILE as a root refused, and from 0.4.1 killed, a du that

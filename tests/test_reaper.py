@@ -2907,6 +2907,53 @@ def test_read_proc_tells_rg_whether_stdin_is_readable(procfs, tmp_path):
     assert procs[9005].stdin_readable is False, "a closed fd 0 is not"
 
 
+def anonymous_inodes():
+    """(name, fd) for an epoll, an eventfd and an inotify descriptor: the
+    anonymous inodes, of file type 0 and size 0. libc for the last two, since
+    os.eventfd is new in Python 3.10 and the suite runs from 3.9."""
+    import ctypes
+    import select
+    libc = ctypes.CDLL(None, use_errno=True)
+    epoll = select.epoll()
+    fds = [("epoll", os.dup(epoll.fileno())),
+           ("eventfd", libc.eventfd(0, 0)),
+           ("inotify", libc.inotify_init1(0))]
+    epoll.close()
+    for name, fd in fds:
+        assert fd >= 0, "%s could not be made: errno %d" % (name, ctypes.get_errno())
+        assert os.fstat(fd).st_mode & 0o170000 == 0, (
+            "precondition: %s should have file type 0" % name)
+    return fds
+
+
+def test_read_proc_reads_an_anonymous_inode_or_an_empty_file_as_unreadable(
+        procfs, tmp_path):
+    """#295. rg walks the cwd when stdin is an anonymous inode (an epoll,
+    eventfd or inotify fd), and the shim reads an empty regular file the same
+    way (ADR-0041), so the reaper must too. Each fake fd/0 links to the real
+    descriptor in this process's /proc, so os.stat reaches a real anonymous
+    inode. A non-empty file is the positive control."""
+    empty = tmp_path / "empty"
+    empty.write_bytes(b"")
+    full = tmp_path / "full"
+    full.write_bytes(b"x\n")
+    anon = anonymous_inodes()
+    try:
+        for offset, (_name, fd) in enumerate(anon):
+            write_proc(procfs, 9020 + offset, "rg", ["rg", "pat"],
+                       stdin="/proc/%d/fd/%d" % (os.getpid(), fd))
+        write_proc(procfs, 9030, "rg", ["rg", "pat"], stdin=str(empty))
+        write_proc(procfs, 9031, "rg", ["rg", "pat"], stdin=str(full))
+        procs = scan(procfs)
+    finally:
+        for _name, fd in anon:
+            os.close(fd)
+    for offset, (name, _fd) in enumerate(anon):
+        assert procs[9020 + offset].stdin_readable is False, "%s is not readable" % name
+    assert procs[9030].stdin_readable is False, "an empty regular file is not"
+    assert procs[9031].stdin_readable is True, "a non-empty regular file is"
+
+
 def test_read_proc_counts_a_socket_on_stdin_as_readable(procfs, tmp_path, monkeypatch):
     """rg searches stdin when it is a socket (ADR-0041). Bound by a relative
     name, because an absolute tmp_path can pass the AF_UNIX path limit."""
