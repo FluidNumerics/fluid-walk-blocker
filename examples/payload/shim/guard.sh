@@ -1971,13 +1971,21 @@ sg_charge() {
 }
 
 sg_stdin_readable() {
-    # True when stdin is a pipe or FIFO, a socket or a regular file: the
-    # kinds rg searches instead of walking the cwd (ADR-0041). A terminal,
+    # True when stdin is a pipe or FIFO, a socket or a non-empty regular
+    # file: the kinds rg searches instead of walking the cwd (ADR-0041). A terminal,
     # /dev/null and a closed fd 0 are none of them, and /dev/stdin dangles
     # for a closed fd 0, so every test fails there and the walk is judged.
     # Called only when no latch says rg is in files mode or reading patterns
     # from stdin.
-    [ -p /dev/stdin ] || [ -S /dev/stdin ] || [ -f /dev/stdin ]
+    #
+    # `-s` beside `-f` because bash's `-f` is also true for a file type of
+    # 0, the type of an anonymous inode (an epoll, eventfd or inotify fd),
+    # on which rg walks the cwd; dash's `-f` is false there. An anonymous
+    # inode's size is 0, so `-s` sets it apart under both shells with no
+    # fork. The cost: an EMPTY regular file on stdin, which rg reads as 0
+    # bytes, is judged a walk of the cwd too (#295, ADR-0041).
+    [ -p /dev/stdin ] || [ -S /dev/stdin ] \
+        || { [ -f /dev/stdin ] && [ -s /dev/stdin ]; }
 }
 
 sg_judge() {
@@ -2627,8 +2635,9 @@ if [ "$sg_nroots" -eq 0 ] && [ -z "$sg_reason" ]; then
         # rg: searches stdin when it is a pipe, a FIFO, a socket or a
         # regular file, unless the argv was `--files` or reads its patterns
         # from stdin (`-f -`); those walk the cwd whatever stdin is
-        # (ADR-0041). Otherwise it walks the cwd on a terminal, /dev/null or
-        # a closed fd 0, which `[ -t 0 ]` alone would let walk unjudged.
+        # (ADR-0041). Otherwise it walks the cwd on a terminal, /dev/null,
+        # an anonymous inode or a closed fd 0, which `[ -t 0 ]` alone would
+        # let walk unjudged. An empty regular file is judged a walk too.
         { [ "$sg_nopat_on" -eq 1 ] || [ "$sg_patstdin_on" -eq 1 ] \
               || ! sg_stdin_readable; } && sg_judge "$sg_default"
     else
