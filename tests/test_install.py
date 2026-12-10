@@ -3539,7 +3539,12 @@ def test_the_memory_is_a_new_0640_inode_never_written_through_a_link(tmp_path, s
     """(14) Mode 0640 under a 077 umask, a new inode on every write, no
     `.new` left behind, and a link planted at `.new` replaced rather than
     followed. Mutations: write the memory in place, or chmod the final
-    name, and this fails."""
+    name, and this fails.
+
+    Each earlier memory is held by a hard link outside the spool: a rename
+    frees the old inode, and the filesystem may hand its number to the next
+    new file, so three distinct numbers are only proof of three new inodes
+    while none of them can be freed (#232)."""
     sentinel = _sentinel(tmp_path)
     before_sentinel = _sentinel_state(sentinel)
     before = os.umask(0o077)
@@ -3548,12 +3553,14 @@ def test_the_memory_is_a_new_0640_inode_never_written_through_a_link(tmp_path, s
         path = layout.spool / LINKED
         assert stat.S_IMODE(path.stat().st_mode) == 0o640
         inodes = [path.stat().st_ino]
+        os.link(str(path), str(tmp_path / "held-0"))
         os.symlink(str(sentinel), str(layout.spool / (LINKED + ".new")))
-        for _ in range(2):
+        for i in range(2):
             _drift_relink(tmp_path, layout, shell)
             assert stat.S_IMODE(path.stat().st_mode) == 0o640
             assert not path.is_symlink()
             inodes.append(path.stat().st_ino)
+            os.link(str(path), str(tmp_path / "held-{}".format(i + 1)))
             assert not os.path.lexists(str(layout.spool / (LINKED + ".new")))
     finally:
         os.umask(before)
