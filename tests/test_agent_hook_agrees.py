@@ -386,6 +386,30 @@ def test_input_it_cannot_read_gets_no_decision(hook, text):
     assert run_main(hook, text) is None
 
 
+@pytest.mark.parametrize("command,flags", [
+    ("du -sh /home", "(-d --max-depth)"),
+    ("dust -d 1 /home", "(-d --depth)"),
+    ("ncdu /home", None),
+])
+def test_a_size_tool_is_refused_with_advice_that_fits_a_size_question(
+        hook, command, flags):
+    """du, dust and ncdu total sizes (ADR-0043): the refusal says no
+    shallower form exists, never offers a content search, and names an
+    output-only depth flag where the tool has one."""
+    reason = run_main(hook, bash(command))["hookSpecificOutput"][
+        "permissionDecisionReason"]
+    tool = command.split()[0]
+    assert "%s cannot be bounded by depth" % tool in reason
+    assert "a total cannot be known without" in reason
+    assert "rg --max-depth" not in reason
+    assert "has no depth flag" not in reason
+    assert "walk-job -- %s ..." % tool in reason
+    if flags:
+        assert "depth-looking flags %s" % flags in reason
+    else:
+        assert "depth-looking flags" not in reason
+
+
 def test_a_denial_is_the_shims_refusal_naming_the_alternative(hook):
     out = run_main(hook, bash("find /home -name x"))
     spec = out["hookSpecificOutput"]
