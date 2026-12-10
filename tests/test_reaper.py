@@ -3903,6 +3903,27 @@ def test_an_unmodelled_leading_option_from_a_scoped_cwd_is_unparsed(
     assert [f.verdict for f in findings] == ["unparsed_traversal"], findings
 
 
+@pytest.mark.parametrize("expr", [
+    ["-name", "x", "-newer", "/etc/hosts"],
+    ["-type", "f", "-fprint", "/var/tmp/o"],
+    ["-path", "/scratch/*"],
+    ["-exec", "cat", "/etc/hosts", ";"],
+])
+def test_an_operand_less_find_with_an_absolute_predicate_value_is_budgeted(
+        procfs, mounts_path, expr):
+    """#281: the absolute word is a predicate's value, so find walks the
+    scoped cwd, and past the budget that is a runaway, not an unparsed
+    walk that is never killed."""
+    write_proc(procfs, 500, "bash", ["bash", "-c", "find ..."], uid=UID_B,
+               ppid=1, state="S")
+    write_proc(procfs, 4191, "find", ["find"] + expr,
+               uid=UID_B, ppid=500, state="D", cpu_s=3600.0,
+               age_s=9 * 3600, cwd=SCOPED_ROOT)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"], findings
+    assert findings[0].detail["root"] == SCOPED_ROOT
+
+
 # A tmpfs and a squashfuse image mounted deep under /scratch: both cheap.
 NESTED_CHEAP_MOUNTS = BASE_MOUNTS + (
     "tmpfs /scratch/someone/ramdisk tmpfs rw,nosuid,nodev 0 0\n"
