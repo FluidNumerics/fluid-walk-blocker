@@ -3337,7 +3337,8 @@ def tool_from_argv(argv, comm=None):
 # predicates are listed too, so a negative value (`-mtime -1`) is consumed
 # and never mistaken for the next predicate. Optional-argument predicates
 # (bfs `-exit [STATUS]`, `-depth [N]`) are left out: their next word may
-# not be theirs.
+# not be theirs. bfs `-files0-from FILE` is left out on purpose: its value
+# names the roots, so it must stay unclaimed.
 FIND_PREDICATE_ARITY = dict(
     [(p, 1) for p in (
         # tests
