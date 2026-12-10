@@ -515,6 +515,42 @@ def test_du_is_refused_with_advice_that_fits_a_size_question(shim_env):
         assert "walk-job -- du" in stderr, argv
 
 
+@pytest.mark.parametrize("argv,flags", [
+    (["dust", "-d", "1", "/scratch"], "flags (-d --depth)"),
+    (["ncdu", "/scratch"], None),
+])
+def test_a_size_tool_is_refused_with_advice_that_fits_a_size_question(
+        shim_env, argv, flags):
+    """ncdu and dust total sizes as du does (ADR-0043): no content search,
+    no `-exec`, and the output-only depth flags named where they exist."""
+    stderr = run_shim(shim_env, argv).stderr.decode()
+    assert "%s cannot be bounded by depth" % argv[0] in stderr
+    assert "a total cannot be known without" in stderr
+    assert "rg --max-depth" not in stderr
+    assert "-exec %s" % argv[0] not in stderr
+    assert "walk-job -- %s" % argv[0] in stderr
+    if flags:
+        assert flags in stderr
+    else:
+        assert "depth-looking" not in stderr
+
+
+def test_an_ncdu_import_runs_the_real_tool(shim_env, tmp_path):
+    """`ncdu -f FILE` walks nothing: the shim hands it to the real tool
+    without a judgement, at an expensive operand (ADR-0043)."""
+    stub = tmp_path / "ncdu"
+    stub.write_text("#!/bin/sh\nprintf 'RAN ncdu\\n'\n")
+    stub.chmod(0o755)
+    env = {"PATH": "%s:%s:%s" % (shim_env["shim_dir"], tmp_path,
+                                 shim_env["bin_dir"])}
+    ran = run_shim(shim_env, ["ncdu", "-f", "export.json", "/scratch"],
+                   env=env)
+    assert ran.returncode == 0
+    assert b"RAN ncdu" in ran.stdout
+    refused = run_shim(shim_env, ["ncdu", "/scratch"], env=env)
+    assert b"RAN ncdu" not in refused.stdout
+
+
 def test_refusal_offers_a_different_tool_when_the_tool_has_no_bound(shim_env):
     stderr = run_shim(shim_env, ["grep", "-r", "pat", "/scratch"]).stderr.decode()
     assert "no depth flag" in stderr
@@ -1498,7 +1534,9 @@ def test_the_case_arms_come_from_the_wrapped_profiles_only(rendered_shim):
 def test_the_unwrapped_list_is_site_configuration(make_shim_env):
     env = make_shim_env(**{"shim.unwrapped_tools": ["fzf", "sk", "du"]})
     names = env["rendered"]["names_text"]
-    assert " du" not in names
+    # A whole word: `dust` and `ncdu` are wrapped and contain "du".
+    assert not re.search(r"\bdu\b", names)
+    assert re.search(r"\bdust\b", names)
     assert "grep" in names
     assert not os.path.exists(os.path.join(env["shim_dir"], "du"))
     assert "    du)" not in env["rendered"]["guard_text"]

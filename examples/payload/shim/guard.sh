@@ -235,6 +235,8 @@ sg_digitchars=''
 sg_ttyfallback=0
 sg_readfallback=0
 sg_patstdin=''
+sg_walkless=''
+sg_totals=0
 sg_depth=''
 # Every per-profile variable gets a default here, because POSIX sh has no
 # local scope and an unset one would carry the previous tool's value.
@@ -289,6 +291,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     bfs)
         sg_always=1
@@ -321,6 +325,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     grep|egrep|fgrep|zgrep)
         sg_always=0
@@ -353,6 +359,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     rgrep)
         sg_always=0
@@ -385,6 +393,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     rg)
         sg_always=1
@@ -417,6 +427,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=1
         sg_patstdin='-f --file'
+        sg_walkless=''
+        sg_totals=0
         ;;
     fd|fdfind)
         sg_always=1
@@ -449,6 +461,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     tree)
         sg_always=1
@@ -481,6 +495,8 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     du)
         sg_always=1
@@ -513,6 +529,76 @@ case "$sg_tool" in
         sg_ttyfallback=0
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=1
+        ;;
+    ncdu)
+        sg_always=1
+        sg_diract=''
+        sg_rec=''
+        sg_recval=''
+        sg_depth=''
+        sg_outdepth=''
+        sg_devflags='-x --one-file-system'
+        sg_devoff='--cross-file-system'
+        sg_value='-f -o --exclude -X --exclude-from --graph-style --sort --color'
+        sg_cluster=''
+        sg_pat=''
+        sg_nopat=''
+        sg_nopatoff=''
+        sg_exact=''
+        sg_abbrev=0
+        sg_execflags=''
+        sg_execplus=''
+        sg_rootflags=''
+        sg_cwdflags=''
+        sg_skip=0
+        sg_mode=positional
+        sg_dashdash=predicate
+        sg_default='.'
+        sg_defdepth=''
+        sg_depthrec=0
+        sg_depthrange=0
+        sg_digitchars=''  # site-literal-ok: tool digit class
+        sg_ttyfallback=0
+        sg_readfallback=0
+        sg_patstdin=''
+        sg_walkless='-f'
+        sg_totals=1
+        ;;
+    dust)
+        sg_always=1
+        sg_diract=''
+        sg_rec=''
+        sg_recval=''
+        sg_depth=''
+        sg_outdepth='-d --depth'
+        sg_devflags='-x --limit-filesystem'
+        sg_devoff=''
+        sg_value='-d --depth -T --threads --config -n --number-of-lines -X --ignore-directory -I --ignore-all-in-file -z --min-size -v --invert-filter -e --filter -w --terminal-width -o --output-format -S --stack-size -M --mtime -A --atime -y --ctime --files0-from --files-from --collapse -m --filetime'
+        sg_cluster=''
+        sg_pat=''
+        sg_nopat=''
+        sg_nopatoff=''
+        sg_exact=''
+        sg_abbrev=0
+        sg_execflags=''
+        sg_execplus=''
+        sg_rootflags=''
+        sg_cwdflags=''
+        sg_skip=0
+        sg_mode=positional
+        sg_dashdash=predicate
+        sg_default='.'
+        sg_defdepth=''
+        sg_depthrec=0
+        sg_depthrange=0
+        sg_digitchars=''  # site-literal-ok: tool digit class
+        sg_ttyfallback=0
+        sg_readfallback=0
+        sg_patstdin=''
+        sg_walkless=''
+        sg_totals=1
         ;;
     ugrep)
         sg_always=0
@@ -545,6 +631,8 @@ case "$sg_tool" in
         sg_ttyfallback=1
         sg_readfallback=0
         sg_patstdin=''
+        sg_walkless=''
+        sg_totals=0
         ;;
     *)
         # Not a tool this table knows. Nothing to say about it.
@@ -1106,6 +1194,49 @@ sg_parse_cluster() {
 
 if [ "$sg_mode" = none ]; then
     sg_exec_real "$@"
+fi
+
+# A mode that reads no directory at all, whatever the operands say:
+# `ncdu -f FILE` imports an earlier export (ADR-0043). Decided before the
+# fast path because ncdu always walks otherwise. Same grammar as
+# walkless_mode() in the table: exact, `--flag=value`, abbreviated where the
+# tool abbreviates, or the value letter of a short cluster; `--` ends it, and
+# a value flag's value is stepped over.
+if [ -n "$sg_walkless" ]; then
+    sg_pending=0
+    for sg_a in "$@"; do
+        if [ "$sg_pending" -eq 1 ]; then
+            sg_pending=0
+            continue
+        fi
+        [ "$sg_a" = '--' ] && break
+        case "$sg_a" in
+            --*)
+                sg_head=${sg_a%%=*}
+                if sg_in "$sg_head" "$sg_walkless" \
+                        || sg_resolve_long "$sg_head" "$sg_walkless"; then
+                    sg_exec_real "$@"
+                fi
+                case "$sg_a" in
+                    *=*) ;;
+                    *)
+                        if sg_in "$sg_a" "$sg_value" \
+                                || sg_resolve_long "$sg_a" "$sg_value"; then
+                            sg_pending=1
+                        fi
+                        ;;
+                esac
+                continue
+                ;;
+        esac
+        if sg_parse_cluster "$sg_a"; then
+            if [ -n "$sg_cl_vflag" ] && sg_in "$sg_cl_vflag" "$sg_walkless"; then
+                sg_exec_real "$@"
+            fi
+            [ "$sg_cl_next" -eq 1 ] && sg_pending=1
+        fi
+    done
+    sg_pending=0
 fi
 
 # --- end fork-free helpers --------------------------------------------------
@@ -2917,16 +3048,22 @@ fi
         printf 'Or start at least %s components below %s.\n' \
             "$SG_UNSCOPED_DEPTH" "$sg_hit_mount"
     else
-        if [ -n "$sg_outdepth" ]; then
-            # A tool whose depth-looking flags prune OUTPUT, not traversal.
+        if [ -n "$sg_outdepth" ] || [ "$sg_totals" -eq 1 ]; then
+            # A tool that totals sizes (du, ncdu, dust), and whose
+            # depth-looking flags, if any, prune OUTPUT, not traversal.
             # Naming them is the point: telling someone who just typed `-d 2`
             # that their tool "has no depth flag" reads as a lie, and the
             # generic arm below would answer a size question with a content
             # search (`rg --max-depth`) and with `find -exec du {} +`, which
             # sums the files find enumerated rather than the subtree.
-            printf '\n%s cannot be bounded by depth. Its depth-looking flags (%s)\n' \
-                "$sg_tool" "$sg_outdepth"
-            printf 'prune the OUTPUT, not the walk: a total cannot be known without\n'
+            if [ -n "$sg_outdepth" ]; then
+                printf '\n%s cannot be bounded by depth. Its depth-looking flags (%s)\n' \
+                    "$sg_tool" "$sg_outdepth"
+                printf 'prune the OUTPUT, not the walk: a total cannot be known without\n'
+            else
+                printf '\n%s cannot be bounded by depth: a total cannot be known without\n' \
+                    "$sg_tool"
+            fi
             printf 'reading everything below it. There is no shallower form of this\n'
             printf 'question -- start at least %s components below %s.\n' \
                 "$SG_UNSCOPED_DEPTH" "$sg_hit_mount"
