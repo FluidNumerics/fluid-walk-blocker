@@ -3746,6 +3746,37 @@ def test_a_scoped_walk_past_budget_with_a_parent_is_a_runaway(
     assert "runaway_traversal" not in reaper.NEVER_KILL
 
 
+def test_the_kill_cap_signals_a_mount_root_walk_ahead_of_scoped_ones(
+        tmp_path, procfs, mounts_path):
+    """#286: more scoped walks past budget than --max-kills, and one walk
+    of the whole mount at a higher pid. In pid order the scoped walks spent
+    the cap and the root walk ran a poll longer; by cost it is signaled
+    first, and pid order still decides among the scoped ones."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    for pid in (4140, 4141, 4142):
+        write_proc(procfs, pid, "find",
+                   ["find", "%s/%d" % (SCOPED_ROOT, pid), "-name", "x"],
+                   uid=UID_B, ppid=1, state="D", cpu_s=3600.0,
+                   age_s=9 * 3600)
+    write_proc(procfs, 4150, "find", ["find", "/scratch", "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    args = _stalling_kill_args(tmp_path, cg, procfs, mounts_path,
+                               extra=["--max-kills", "2"])
+
+    killed = []
+    reaper.run(args, sleep=lambda _s: None,
+               killer=lambda pid, sig: killed.append(pid),
+               alive=lambda pid: False)
+
+    entries = _read_audit(str(tmp_path / "audit.jsonl"))
+    action = {e["pid"]: e["action"] for e in entries}
+    assert action[4150] != "skipped_kill_cap", entries
+    assert [action[p] == "skipped_kill_cap" for p in (4140, 4141, 4142)] \
+        == [False, True, True], entries
+    assert sorted(set(killed)) == [4140, 4150], killed
+
+
 # --------------------------------------------------------------------------
 # rclone (ADR-0042)
 # --------------------------------------------------------------------------
