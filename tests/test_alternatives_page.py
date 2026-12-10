@@ -319,8 +319,11 @@ def test_the_orphan_reason_carries_the_budget(page):
     moment its parent went: a walk 800 s old when its session closes is past
     a 900 s budget 100 s later. So the reason must not measure "that long
     after" the parent had gone, which was this page's first wording."""
-    reasons = page.split("It kills a process for one of three reasons")[1]
-    reasons = reasons.split("It never kills")[0]
+    # The renderer reflows paragraphs, so a line break may fall anywhere
+    # inside either phrase.
+    reasons = re.split(r"It\s+kills\s+a\s+process\s+for\s+one\s+of\s+three\s+reasons",
+                       page)[1]
+    reasons = re.split(r"It\s+never\s+kills", reasons)[0]
     orphan = [" ".join(item.split()) for item in reasons.split("\n- ")
               if "had gone" in item]
     assert len(orphan) == 1, reasons
