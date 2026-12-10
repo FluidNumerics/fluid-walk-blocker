@@ -1,0 +1,509 @@
+# rclone option snapshot, from rclone v1.75.2, by tools/rclone_options.py
+# kind	scope	short	long	type
+command	about
+command	archive
+command	authorize
+command	backend
+command	bisync
+command	cat
+command	check
+command	checksum
+command	cleanup
+command	completion
+command	config
+command	convmv
+command	copy
+command	copyto
+command	copyurl
+command	cryptcheck
+command	cryptdecode
+command	dedupe
+command	delete
+command	deletefile
+command	gendocs
+command	gitannex
+command	gui
+command	hashsum
+command	help
+command	link
+command	listremotes
+command	ls
+command	lsd
+command	lsf
+command	lsjson
+command	lsl
+command	md5sum
+command	mkdir
+command	mount
+command	move
+command	moveto
+command	ncdu
+command	nfsmount
+command	obscure
+command	purge
+command	rc
+command	rcat
+command	rcd
+command	rmdir
+command	rmdirs
+command	selfupdate
+command	serve
+command	settier
+command	sha1sum
+command	size
+command	sync
+command	test
+command	touch
+command	tree
+command	version
+option	global	-	--check-first	-
+option	global	-c	--checksum	-
+option	global	-	--compare-dest	stringArray
+option	global	-	--copy-dest	stringArray
+option	global	-	--cutoff-mode	HARD|SOFT|CAUTIOUS
+option	global	-	--ignore-case-sync	-
+option	global	-	--ignore-checksum	-
+option	global	-	--ignore-existing	-
+option	global	-	--ignore-size	-
+option	global	-I	--ignore-times	-
+option	global	-	--immutable	-
+option	global	-	--inplace	-
+option	global	-l	--links	-
+option	global	-	--max-backlog	int
+option	global	-	--max-duration	Duration
+option	global	-	--max-transfer	SizeSuffix
+option	global	-M	--metadata	-
+option	global	-	--modify-window	Duration
+option	global	-	--multi-thread-chunk-size	SizeSuffix
+option	global	-	--multi-thread-cutoff	SizeSuffix
+option	global	-	--multi-thread-streams	int
+option	global	-	--multi-thread-write-buffer-size	SizeSuffix
+option	global	-	--name-transform	stringArray
+option	global	-	--no-check-dest	-
+option	global	-	--no-traverse	-
+option	global	-	--no-update-dir-modtime	-
+option	global	-	--no-update-modtime	-
+option	global	-	--order-by	string
+option	global	-	--partial-suffix	string
+option	global	-	--refresh-times	-
+option	global	-	--server-side-across-configs	-
+option	global	-	--size-only	-
+option	global	-	--streaming-upload-cutoff	SizeSuffix
+option	global	-u	--update	-
+option	global	-	--backup-dir	string
+option	global	-	--delete-after	-
+option	global	-	--delete-before	-
+option	global	-	--delete-during	-
+option	global	-	--fix-case	-
+option	global	-	--ignore-errors	-
+option	global	-	--list-cutoff	int
+option	global	-	--max-delete	int
+option	global	-	--max-delete-size	SizeSuffix
+option	global	-	--suffix	string
+option	global	-	--suffix-keep-extension	-
+option	global	-	--track-renames	-
+option	global	-	--track-renames-strategy	string
+option	global	-n	--dry-run	-
+option	global	-i	--interactive	-
+option	global	-v	--verbose	-
+option	global	-	--max-backlog	int
+option	global	-	--bind	string
+option	global	-	--bwlimit	BwTimetable
+option	global	-	--bwlimit-file	BwTimetable
+option	global	-	--ca-cert	stringArray
+option	global	-	--client-cert	string
+option	global	-	--client-key	string
+option	global	-	--client-pass	string
+option	global	-	--contimeout	Duration
+option	global	-	--disable-http-keep-alives	-
+option	global	-	--disable-http2	-
+option	global	-	--dscp	string
+option	global	-	--expect-continue-timeout	Duration
+option	global	-	--header	stringArray
+option	global	-	--header-download	stringArray
+option	global	-	--header-upload	stringArray
+option	global	-	--http-proxy	string
+option	global	-	--max-connections	int
+option	global	-	--no-check-certificate	-
+option	global	-	--no-gzip-encoding	-
+option	global	-	--timeout	Duration
+option	global	-	--tpslimit	float
+option	global	-	--tpslimit-burst	int
+option	global	-	--use-cookies	-
+option	global	-	--user-agent	string
+option	global	-	--buffer-size	SizeSuffix
+option	global	-	--checkers	int
+option	global	-	--transfers	int
+option	global	-	--ask-password	-
+option	global	-	--auto-confirm	-
+option	global	-	--cache-dir	string
+option	global	-	--color	AUTO|NEVER|ALWAYS
+option	global	-	--config	string
+option	global	-	--default-time	Time
+option	global	-	--disable	string
+option	global	-n	--dry-run	-
+option	global	-	--error-on-no-transfer	-
+option	global	-	--fs-cache-expire-duration	Duration
+option	global	-	--fs-cache-expire-interval	Duration
+option	global	-	--human-readable	-
+option	global	-i	--interactive	-
+option	global	-	--kv-lock-time	Duration
+option	global	-	--low-level-retries	int
+option	global	-	--max-buffer-memory	SizeSuffix
+option	global	-	--no-console	-
+option	global	-	--no-unicode-normalization	-
+option	global	-	--password-command	SpaceSepList
+option	global	-	--retries	int
+option	global	-	--retries-sleep	Duration
+option	global	-	--temp-dir	string
+option	global	-	--use-mmap	-
+option	global	-	--use-server-modtime	-
+option	global	-	--cpuprofile	string
+option	global	-	--dump	DumpFlags
+option	global	-	--dump-bodies	-
+option	global	-	--dump-headers	-
+option	global	-	--memprofile	string
+option	global	-	--delete-excluded	-
+option	global	-	--exclude	stringArray
+option	global	-	--exclude-from	stringArray
+option	global	-	--exclude-if-present	stringArray
+option	global	-	--files-from	stringArray
+option	global	-	--files-from-raw	stringArray
+option	global	-	--files-from0	stringArray
+option	global	-f	--filter	stringArray
+option	global	-	--filter-from	stringArray
+option	global	-	--hash-filter	string
+option	global	-	--ignore-case	-
+option	global	-	--include	stringArray
+option	global	-	--include-from	stringArray
+option	global	-	--max-age	Duration
+option	global	-	--max-depth	int
+option	global	-	--max-size	SizeSuffix
+option	global	-	--metadata-exclude	stringArray
+option	global	-	--metadata-exclude-from	stringArray
+option	global	-	--metadata-filter	stringArray
+option	global	-	--metadata-filter-from	stringArray
+option	global	-	--metadata-include	stringArray
+option	global	-	--metadata-include-from	stringArray
+option	global	-	--min-age	Duration
+option	global	-	--min-size	SizeSuffix
+option	global	-	--default-time	Time
+option	global	-	--fast-list	-
+option	global	-	--log-file	string
+option	global	-	--log-file-compress	-
+option	global	-	--log-file-max-age	Duration
+option	global	-	--log-file-max-backups	int
+option	global	-	--log-file-max-size	SizeSuffix
+option	global	-	--log-format	Bits
+option	global	-	--log-level	LogLevel
+option	global	-	--log-systemd	-
+option	global	-	--max-stats-groups	int
+option	global	-P	--progress	-
+option	global	-	--progress-terminal-title	-
+option	global	-q	--quiet	-
+option	global	-	--stats	Duration
+option	global	-	--stats-file-name-length	int
+option	global	-	--stats-log-level	LogLevel
+option	global	-	--stats-one-line	-
+option	global	-	--stats-one-line-date	-
+option	global	-	--stats-one-line-date-format	string
+option	global	-	--stats-unit	string
+option	global	-	--syslog	-
+option	global	-	--syslog-facility	string
+option	global	-	--use-json-log	-
+option	global	-v	--verbose	-
+option	global	-M	--metadata	-
+option	global	-	--metadata-exclude	stringArray
+option	global	-	--metadata-exclude-from	stringArray
+option	global	-	--metadata-filter	stringArray
+option	global	-	--metadata-filter-from	stringArray
+option	global	-	--metadata-include	stringArray
+option	global	-	--metadata-include-from	stringArray
+option	global	-	--metadata-mapper	SpaceSepList
+option	global	-	--metadata-set	stringArray
+option	global	-	--rc	-
+option	global	-	--rc-addr	stringArray
+option	global	-	--rc-allow-origin	string
+option	global	-	--rc-baseurl	string
+option	global	-	--rc-cert	string
+option	global	-	--rc-client-ca	string
+option	global	-	--rc-enable-metrics	-
+option	global	-	--rc-files	string
+option	global	-	--rc-htpasswd	string
+option	global	-	--rc-job-expire-duration	Duration
+option	global	-	--rc-job-expire-interval	Duration
+option	global	-	--rc-key	string
+option	global	-	--rc-max-header-bytes	int
+option	global	-	--rc-min-tls-version	string
+option	global	-	--rc-no-auth	-
+option	global	-	--rc-pass	string
+option	global	-	--rc-realm	string
+option	global	-	--rc-response-header	stringArray
+option	global	-	--rc-salt	string
+option	global	-	--rc-serve	-
+option	global	-	--rc-serve-no-modtime	-
+option	global	-	--rc-server-read-timeout	Duration
+option	global	-	--rc-server-write-timeout	Duration
+option	global	-	--rc-template	string
+option	global	-	--rc-user	string
+option	global	-	--rc-user-from-header	string
+option	global	-	--rc-web-fetch-url	string
+option	global	-	--rc-web-gui	-
+option	global	-	--rc-web-gui-force-update	-
+option	global	-	--rc-web-gui-no-open-browser	-
+option	global	-	--rc-web-gui-update	-
+option	global	-	--metrics-addr	stringArray
+option	global	-	--metrics-allow-origin	string
+option	global	-	--metrics-baseurl	string
+option	global	-	--metrics-cert	string
+option	global	-	--metrics-client-ca	string
+option	global	-	--metrics-htpasswd	string
+option	global	-	--metrics-key	string
+option	global	-	--metrics-max-header-bytes	int
+option	global	-	--metrics-min-tls-version	string
+option	global	-	--metrics-pass	string
+option	global	-	--metrics-realm	string
+option	global	-	--metrics-response-header	stringArray
+option	global	-	--metrics-salt	string
+option	global	-	--metrics-server-read-timeout	Duration
+option	global	-	--metrics-server-write-timeout	Duration
+option	global	-	--metrics-template	string
+option	global	-	--metrics-user	string
+option	global	-	--metrics-user-from-header	string
+option	global	-	--rc-enable-metrics	-
+option	archive	-	--dirs-only	-
+option	archive	-	--files-only	-
+option	archive	-	--format	string
+option	archive	-	--full-path	-
+option	archive	-	--long	-
+option	archive	-	--plain	-
+option	archive	-	--prefix	string
+option	archive	-h	--help	-
+option	bisync	-	--backup-dir1	string
+option	bisync	-	--backup-dir2	string
+option	bisync	-	--check-access	-
+option	bisync	-	--check-filename	string
+option	bisync	-	--check-sync	string
+option	bisync	-	--compare	string
+option	bisync	-	--conflict-loser	ConflictLoserAction
+option	bisync	-	--conflict-resolve	string
+option	bisync	-	--conflict-suffix	string
+option	bisync	-	--create-empty-src-dirs	-
+option	bisync	-	--download-hash	-
+option	bisync	-	--filters-file	string
+option	bisync	-	--force	-
+option	bisync	-h	--help	-
+option	bisync	-	--ignore-listing-checksum	-
+option	bisync	-	--max-lock	Duration
+option	bisync	-	--no-cleanup	-
+option	bisync	-	--no-slow-hash	-
+option	bisync	-	--recover	-
+option	bisync	-	--remove-empty-dirs	-
+option	bisync	-	--resilient	-
+option	bisync	-1	--resync	-
+option	bisync	-	--resync-mode	string
+option	bisync	-	--slow-hash-sync-only	-
+option	bisync	-	--workdir	string
+option	cat	-	--count	int
+option	cat	-	--discard	-
+option	cat	-	--head	int
+option	cat	-h	--help	-
+option	cat	-	--offset	int
+option	cat	-	--separator	string
+option	cat	-	--tail	int
+option	check	-C	--checkfile	string
+option	check	-	--combined	string
+option	check	-	--differ	string
+option	check	-	--download	-
+option	check	-	--error	string
+option	check	-h	--help	-
+option	check	-	--match	string
+option	check	-	--missing-on-dst	string
+option	check	-	--missing-on-src	string
+option	check	-	--one-way	-
+option	checksum	-	--combined	string
+option	checksum	-	--differ	string
+option	checksum	-	--download	-
+option	checksum	-	--error	string
+option	checksum	-h	--help	-
+option	checksum	-	--match	string
+option	checksum	-	--missing-on-dst	string
+option	checksum	-	--missing-on-src	string
+option	checksum	-	--one-way	-
+option	convmv	-	--create-empty-src-dirs	-
+option	convmv	-	--delete-empty-src-dirs	-
+option	convmv	-h	--help	-
+option	copy	-	--absolute	-
+option	copy	-	--combined	string
+option	copy	-	--create-empty-src-dirs	-
+option	copy	-	--csv	-
+option	copy	-	--dest-after	string
+option	copy	-	--differ	string
+option	copy	-d	--dir-slash	-
+option	copy	-	--dirs-only	-
+option	copy	-	--error	string
+option	copy	-	--files-only	-
+option	copy	-F	--format	string
+option	copy	-	--hash	h
+option	copy	-h	--help	-
+option	copy	-	--match	string
+option	copy	-	--missing-on-dst	string
+option	copy	-	--missing-on-src	string
+option	copy	-s	--separator	string
+option	copy	-t	--timeformat	string
+option	copyto	-	--absolute	-
+option	copyto	-	--combined	string
+option	copyto	-	--csv	-
+option	copyto	-	--dest-after	string
+option	copyto	-	--differ	string
+option	copyto	-d	--dir-slash	-
+option	copyto	-	--dirs-only	-
+option	copyto	-	--error	string
+option	copyto	-	--files-only	-
+option	copyto	-F	--format	string
+option	copyto	-	--hash	h
+option	copyto	-h	--help	-
+option	copyto	-	--match	string
+option	copyto	-	--missing-on-dst	string
+option	copyto	-	--missing-on-src	string
+option	copyto	-s	--separator	string
+option	copyto	-t	--timeformat	string
+option	cryptcheck	-	--combined	string
+option	cryptcheck	-	--differ	string
+option	cryptcheck	-	--error	string
+option	cryptcheck	-h	--help	-
+option	cryptcheck	-	--match	string
+option	cryptcheck	-	--missing-on-dst	string
+option	cryptcheck	-	--missing-on-src	string
+option	cryptcheck	-	--one-way	-
+option	dedupe	-	--by-hash	-
+option	dedupe	-	--dedupe-mode	string
+option	dedupe	-h	--help	-
+option	delete	-h	--help	-
+option	delete	-	--rmdirs	-
+option	hashsum	-	--base64	-
+option	hashsum	-C	--checkfile	string
+option	hashsum	-	--download	-
+option	hashsum	-h	--help	-
+option	hashsum	-	--output-file	string
+option	ls	-h	--help	-
+option	lsd	-h	--help	-
+option	lsd	-R	--recursive	-
+option	lsf	-	--absolute	-
+option	lsf	-	--csv	-
+option	lsf	-d	--dir-slash	-
+option	lsf	-	--dirs-only	-
+option	lsf	-	--files-only	-
+option	lsf	-F	--format	string
+option	lsf	-	--hash	h
+option	lsf	-h	--help	-
+option	lsf	-R	--recursive	-
+option	lsf	-s	--separator	string
+option	lsf	-t	--time-format	string
+option	lsjson	-	--dirs-only	-
+option	lsjson	-	--encrypted	-
+option	lsjson	-	--files-only	-
+option	lsjson	-	--hash	-
+option	lsjson	-	--hash-type	stringArray
+option	lsjson	-h	--help	-
+option	lsjson	-M	--metadata	-
+option	lsjson	-	--no-mimetype	-
+option	lsjson	-	--no-modtime	-
+option	lsjson	-	--original	-
+option	lsjson	-R	--recursive	-
+option	lsjson	-	--stat	-
+option	lsl	-h	--help	-
+option	md5sum	-	--base64	-
+option	md5sum	-C	--checkfile	string
+option	md5sum	-	--download	-
+option	md5sum	-h	--help	-
+option	md5sum	-	--output-file	string
+option	move	-	--absolute	-
+option	move	-	--combined	string
+option	move	-	--create-empty-src-dirs	-
+option	move	-	--csv	-
+option	move	-	--delete-empty-src-dirs	-
+option	move	-	--dest-after	string
+option	move	-	--differ	string
+option	move	-d	--dir-slash	-
+option	move	-	--dirs-only	-
+option	move	-	--error	string
+option	move	-	--files-only	-
+option	move	-F	--format	string
+option	move	-	--hash	h
+option	move	-h	--help	-
+option	move	-	--match	string
+option	move	-	--missing-on-dst	string
+option	move	-	--missing-on-src	string
+option	move	-s	--separator	string
+option	move	-t	--timeformat	string
+option	moveto	-	--absolute	-
+option	moveto	-	--combined	string
+option	moveto	-	--csv	-
+option	moveto	-	--dest-after	string
+option	moveto	-	--differ	string
+option	moveto	-d	--dir-slash	-
+option	moveto	-	--dirs-only	-
+option	moveto	-	--error	string
+option	moveto	-	--files-only	-
+option	moveto	-F	--format	string
+option	moveto	-	--hash	h
+option	moveto	-h	--help	-
+option	moveto	-	--match	string
+option	moveto	-	--missing-on-dst	string
+option	moveto	-	--missing-on-src	string
+option	moveto	-s	--separator	string
+option	moveto	-t	--timeformat	string
+option	ncdu	-h	--help	-
+option	purge	-h	--help	-
+option	rmdirs	-h	--help	-
+option	rmdirs	-	--leave-root	-
+option	sha1sum	-	--base64	-
+option	sha1sum	-C	--checkfile	string
+option	sha1sum	-	--download	-
+option	sha1sum	-h	--help	-
+option	sha1sum	-	--output-file	string
+option	size	-h	--help	-
+option	size	-	--json	-
+option	sync	-	--absolute	-
+option	sync	-	--combined	string
+option	sync	-	--create-empty-src-dirs	-
+option	sync	-	--csv	-
+option	sync	-	--dest-after	string
+option	sync	-	--differ	string
+option	sync	-d	--dir-slash	-
+option	sync	-	--dirs-only	-
+option	sync	-	--error	string
+option	sync	-	--files-only	-
+option	sync	-F	--format	string
+option	sync	-	--hash	h
+option	sync	-h	--help	-
+option	sync	-	--match	string
+option	sync	-	--missing-on-dst	string
+option	sync	-	--missing-on-src	string
+option	sync	-s	--separator	string
+option	sync	-t	--timeformat	string
+option	touch	-h	--help	-
+option	touch	-	--localtime	-
+option	touch	-C	--no-create	-
+option	touch	-R	--recursive	-
+option	touch	-t	--timestamp	string
+option	tree	-a	--all	-
+option	tree	-d	--dirs-only	-
+option	tree	-	--dirsfirst	-
+option	tree	-	--full-path	-
+option	tree	-h	--help	-
+option	tree	-	--level	int
+option	tree	-D	--modtime	-
+option	tree	-	--noindent	-
+option	tree	-	--noreport	-
+option	tree	-o	--output	string
+option	tree	-p	--protections	-
+option	tree	-Q	--quote	-
+option	tree	-s	--size	-
+option	tree	-	--sort	string
+option	tree	-	--sort-ctime	-
+option	tree	-t	--sort-modtime	-
+option	tree	-r	--sort-reverse	-
+option	tree	-U	--unsorted	-
+option	tree	-	--version	-

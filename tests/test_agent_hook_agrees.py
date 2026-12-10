@@ -31,7 +31,7 @@ import pytest
 import _node_helpers as _node
 from walk_blocker import __version__, config, paths, search_rules as R, stamp
 from walk_blocker.render import agent as render_agent
-from argv_cases import CASES, FAST_CWD
+from argv_cases import CASES, FAST_CWD, RCLONE_CASES
 from conftest import make_policy, resolve_cwd
 
 HOOK_SOURCE = os.path.join(paths.node_dir(), "agent", "hooks", "walk_blocker_hook.py")
@@ -124,6 +124,34 @@ def test_agent_hook_agrees(case_id, argv, cwd, expected, note, hook, mounts,
     got = verdict(hook, bash(shlex.join(argv), real_cwd))
     assert (got == "deny") is expected, "%s: %s\nhook=%s table=%s" % (
         case_id, note, got, table)
+
+
+@pytest.mark.parametrize("case_id,argv,cwd,expected,note",
+                         RCLONE_CASES, ids=[c[0] for c in RCLONE_CASES])
+def test_agent_hook_agrees_on_rclone(case_id, argv, cwd, expected, note, hook,
+                                     mounts, policy, node_fs):
+    """The hook judges rclone from the table, though the shim never wraps
+    it (ADR-0042)."""
+    real_cwd = resolve_cwd(cwd, node_fs)
+    table = R.check(argv, real_cwd, mounts, policy) is not None
+    assert table is expected, "%s: the table itself disagrees with the row" % case_id
+    got = verdict(hook, bash(shlex.join(argv), real_cwd))
+    assert (got == "deny") is expected, "%s: %s\nhook=%s table=%s" % (
+        case_id, note, got, table)
+
+
+def test_a_site_unwrapped_list_does_not_switch_off_the_hook_for_rclone(
+        tmp_path, node_fs):
+    """`[shim].unwrapped_tools` is about Layer 1, which never wraps rclone,
+    so listing rclone there leaves the hook judging it (ADR-0042)."""
+    data = fixture_site_data(node_fs["mounts"])
+    data["shim"]["unwrapped_tools"] = ["fzf", "sk", "rclone"]
+    path = render_hook(str(tmp_path), data)
+    module = _node.load_module(path, "agent_hook_rclone_unwrapped")
+    assert "rclone" in module.UNWRAPPED_TOOLS
+    assert verdict(module, bash("rclone sync /scratch bk:")) == "deny"
+    assert verdict(module, bash("fzf", "/scratch")) is None
+    assert verdict(module, bash("sk", "/scratch")) is None
 
 
 # --------------------------------------------------------------------------

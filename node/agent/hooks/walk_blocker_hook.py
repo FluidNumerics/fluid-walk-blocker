@@ -738,7 +738,10 @@ def _judge_tool(argv, ctx, piped, readable=False):
     texts = [w.text for w in argv]
     name = _basename(texts[0])
     profile = R.PROFILE_BY_NAME.get(name)
-    if profile is None or name in UNWRAPPED_TOOLS:
+    # A site's unwrapped list is about Layer 1, so it cannot reach a profile
+    # the shim never wraps: the hook judges rclone whatever it lists
+    # (ADR-0042).
+    if profile is None or (name in UNWRAPPED_TOOLS and profile.layer1):
         return None
     texts[0] = name
     stdin_is_tty = not piped
