@@ -3807,6 +3807,34 @@ def test_layer2_sees_every_rclone_walk_the_table_refuses(mounts, policy,
     assert missed == []
 
 
+# --------------------------------------------------------------------------
+# ncdu and dust (ADR-0043)
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("tool", ["ncdu", "dust"])
+def test_a_long_size_scan_of_a_mount_root_is_a_runaway(procfs, mounts_path,
+                                                        tool):
+    """Before the profiles these were unknown tools: in disk wait past the
+    budget they were only `opaque_traversal`, which is never killed."""
+    write_proc(procfs, 500, "bash", ["bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4150, tool, [tool, "/scratch"],
+               uid=UID_B, ppid=500, state="D", cpu_s=900.0,
+               age_s=9 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == ["runaway_traversal"]
+    assert findings[0].detail["mount"] == "/scratch"
+
+
+def test_an_ncdu_import_is_not_a_finding(procfs, mounts_path):
+    """`ncdu -f FILE` reads an export and walks nothing, operand or not."""
+    write_proc(procfs, 500, "bash", ["bash"], uid=UID_B, ppid=1, state="S")
+    write_proc(procfs, 4151, "ncdu",
+               ["ncdu", "-f", "/var/tmp/export.json", "/scratch"],
+               uid=UID_B, ppid=500, state="D", cpu_s=900.0,
+               age_s=9 * 3600, cwd="/scratch")
+    assert reaper.classify(scan(procfs), read_mounts(mounts_path)) == []
+
+
 def test_a_scoped_walk_past_budget_and_orphaned_is_an_orphan_traversal(
         procfs, mounts_path):
     write_proc(procfs, 4131, "find", ["find", SCOPED_ROOT, "-name", "x"],

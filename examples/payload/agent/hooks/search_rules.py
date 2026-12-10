@@ -407,6 +407,17 @@ class Profile(object):
                    `[shim].unwrapped_tools` list says, and is not part of the
                    default that list replaces; the hook and the reaper judge
                    it from this table (ADR-0042)
+    walkless_flags -- value-taking flags that select a mode which reads no
+                   directory at all, whatever else argv says: `ncdu -f FILE`
+                   imports an earlier export and walks nothing, operand or
+                   not (measured on ncdu 1.24.1: no getdents64 call). Each
+                   must also be in value_flags, so its value is stepped over
+                   everywhere else. See ADR-0043
+    totals      -- the tool answers a size question by totalling every file
+                   below each root (du, ncdu, dust), so no depth or shallower
+                   form of the call exists: a refusal says so instead of
+                   offering `rg --max-depth` or `find -exec`, which answer a
+                   content question (ADR-0043)
     root_flags  -- flags whose value IS a root (fzf --walker-root)
     default_root-- what the tool walks when given no path
     exact_flags -- real options of THIS tool that consume no following token
@@ -543,8 +554,14 @@ class Profile(object):
                  stdin_pattern_flags=(),
                  nopat_flags=(), nopat_off_flags=(), subcommands=None,
                  subcommand_words=None, remote_operands=False, layer1=True,
-                 known_subcommands=(), subcommand_value_flags=None):
+                 known_subcommands=(), subcommand_value_flags=None,
+                 walkless_flags=(), totals=False):
         assert (root_mode == "subcommand") == bool(subcommands), names
+        # A walkless flag takes a value; listing it there is what keeps that
+        # value from being read as a root by every other scan.
+        assert set(walkless_flags) <= set(value_flags), names
+        self.walkless_flags = tuple(walkless_flags)
+        self.totals = totals
         assert set(subcommands or ()) <= set(known_subcommands), names
         for flags in (subcommand_value_flags or {}).values():
             # `("--x")` is a string, and every `in` against it a substring
@@ -988,6 +1005,54 @@ PROFILES = (
             # prefix of `--time-style`. Same class as grep's --color.
             exact_flags=("--time",),
             abbreviates=True,
+            totals=True,
+            skip_pos=0),
+
+    # ncdu and dust total a tree's size the way du does, so they walk it the
+    # way du does: every directory under each operand, the cwd when there is
+    # none (ADR-0043). Neither has a depth flag that bounds the walk, and
+    # neither abbreviates a long option (measured: ncdu answers
+    # "Unknown option '--one-file'"; dust is clap).
+    #
+    # ncdu 1.24.1. It walks only its LAST directory operand (`ncdu a b`
+    # scans b), but every operand is charged here: over-charging the
+    # first is a refusal of a spelling nobody needs, the safe direction.
+    # `-f FILE` imports an earlier export and walks nothing, with or
+    # without an operand: no getdents64 call, measured. `-x` keeps the
+    # scan on the operand's filesystem and `--cross-file-system` undoes
+    # it, last one wins (measured on a tree holding mounts).
+    Profile(("ncdu",),
+            always=True,
+            device_flags=("-x", "--one-file-system"),
+            device_off_flags=("--cross-file-system",),
+            value_flags=("-f", "-o", "--exclude", "-X", "--exclude-from",
+                         "--graph-style", "--sort", "--color"),
+            walkless_flags=("-f",),
+            totals=True,
+            skip_pos=0),
+
+    # dust 1.2.6. `-d`/`--depth` is "Depth to show": it prunes OUTPUT, as
+    # du's -d does. Measured with strace, dust read the same directories
+    # at -d 0, -d 1 and unbounded. `-x`/`--limit-filesystem` keeps the walk
+    # on each operand's filesystem (measured). `--files-from` and
+    # `--files0-from` make dust walk the listed paths and ignore its
+    # operands; the list's contents are not in argv, so the operands, or
+    # the cwd, are charged instead, as du's `--files0-from` is. Every value
+    # option takes exactly one word (measured, each followed by an operand).
+    Profile(("dust",),
+            always=True,
+            device_flags=("-x", "--limit-filesystem"),
+            output_only_depth_flags=("-d", "--depth"),
+            value_flags=("-d", "--depth", "-T", "--threads", "--config",
+                         "-n", "--number-of-lines", "-X",
+                         "--ignore-directory", "-I", "--ignore-all-in-file",
+                         "-z", "--min-size", "-v", "--invert-filter",
+                         "-e", "--filter", "-w", "--terminal-width",
+                         "-o", "--output-format", "-S", "--stack-size",
+                         "-M", "--mtime", "-A", "--atime", "-y", "--ctime",
+                         "--files0-from", "--files-from", "--collapse",
+                         "-m", "--filetime"),
+            totals=True,
             skip_pos=0),
 
     # ugrep. Often not installed system-wide and not reachable by a PATH
@@ -2131,12 +2196,52 @@ def _subcommand_operands(profile, argv):
     return (name, operands)
 
 
+def walkless_mode(profile, argv):
+    """Does a walkless flag (`ncdu -f FILE`) put this call in a mode that
+    reads no directory? Exact, `--flag=value`, abbreviated where the tool
+    abbreviates, and as the value-taking letter of a short cluster
+    (`-0f FILE`, `-fFILE`). Scanning stops at `--`; a value flag's value
+    is stepped over, so `-o -f` names an output file called `-f`.
+    """
+    if not profile.walkless_flags:
+        return False
+    i = 1
+    while i < len(argv):
+        token = argv[i]
+        if token == "--":
+            return False
+        if token.startswith("--"):
+            head = token.partition("=")[0]
+            if (head in profile.walkless_flags
+                    or resolve_for(profile, head, profile.walkless_flags)):
+                return True
+            if "=" not in token and (
+                    head in profile.value_flags
+                    or resolve_for(profile, head, profile.value_flags)):
+                i += 2
+                continue
+            i += 1
+            continue
+        letters, vflag, _glued, wants_next = parse_short_cluster(
+            profile, token)
+        if letters:
+            if vflag in profile.walkless_flags:
+                return True
+            i += 2 if wants_next else 1
+            continue
+        i += 1
+    return False
+
+
 def is_traversal(profile, argv):
     """Does this invocation walk a directory tree at all?
 
     The fast path. `ps aux | grep sshd` is the overwhelming majority of grep
     calls on a login node and must not pay for a mount lookup.
     """
+    if walkless_mode(profile, argv):
+        # Before `always`: ncdu always walks, except when it imports.
+        return False
     if profile.root_mode == "subcommand":
         # Before `always`: only the walking subcommands traverse, and
         # `rclone mount` or `rclone version` walks nothing. Nor does one

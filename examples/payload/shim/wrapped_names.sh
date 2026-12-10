@@ -10,4 +10,4 @@
 # so it cannot drift from the case arms in guard.sh: both come from the same
 # filtered tuple. locate, plocate and updatedb are deliberately absent from
 # the table itself (see search_rules.py).
-SG_WRAPPED_NAMES='find gfind bfs grep egrep fgrep zgrep rgrep rg fd fdfind tree du ugrep'
+SG_WRAPPED_NAMES='find gfind bfs grep egrep fgrep zgrep rgrep rg fd fdfind tree du ncdu dust ugrep'

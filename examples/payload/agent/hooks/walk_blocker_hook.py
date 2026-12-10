@@ -955,11 +955,15 @@ def refusal_text(finding):
         lines += ["", "Or bound the walk: %s %s ..." % (profile.depth_flags[0],
                                                      _allowance(finding)),
                   "Or start at least %d components below %s." % (UNSCOPED_DEPTH, r.mount)]
-    elif profile.output_only_depth_flags:
-        lines += ["", "%s cannot be bounded by depth. Its depth-looking flags (%s)"
-                  % (r.tool, " ".join(profile.output_only_depth_flags)),
-                  "prune the OUTPUT, not the walk: a total cannot be known without",
-                  "reading everything below it. There is no shallower form of this",
+    elif profile.output_only_depth_flags or profile.totals:
+        if profile.output_only_depth_flags:
+            lines += ["", "%s cannot be bounded by depth. Its depth-looking flags (%s)"
+                      % (r.tool, " ".join(profile.output_only_depth_flags)),
+                      "prune the OUTPUT, not the walk: a total cannot be known without"]
+        else:
+            lines += ["", "%s cannot be bounded by depth: a total cannot be known without"
+                      % r.tool]
+        lines += ["reading everything below it. There is no shallower form of this",
                   "question -- start at least %d components below %s."
                   % (UNSCOPED_DEPTH, r.mount)]
     else:

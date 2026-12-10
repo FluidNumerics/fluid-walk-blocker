@@ -153,6 +153,8 @@ def profile_case(profile):
         "        sg_ttyfallback=%d\n"
         "        sg_readfallback=%d\n"
         "        sg_patstdin='%s'\n"
+        "        sg_walkless='%s'\n"
+        "        sg_totals=%d\n"
         "        ;;\n"
     ) % (
         "|".join(profile.names),
@@ -192,6 +194,8 @@ def profile_case(profile):
         1 if profile.fallback_needs_tty else 0,
         1 if profile.fallback_unless_readable_stdin else 0,
         " ".join(profile.stdin_pattern_flags),
+        " ".join(profile.walkless_flags),
+        1 if profile.totals else 0,
     )
 
 

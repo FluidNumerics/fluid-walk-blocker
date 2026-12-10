@@ -130,6 +130,8 @@ descends into an expensive one:
 |---|---|
 | `find`, `bfs` | `-xdev` (also `-mount`, `-x`) |
 | `du` | `-x`, `--one-file-system` |
+| `ncdu` | `-x`, `--one-file-system` (`--cross-file-system` turns it back off; the last one wins) |
+| `dust` | `-x`, `--limit-filesystem` |
 | `rg` | `--one-file-system` (and only `rg` can turn it back off, with `--no-one-file-system`; the last one wins) |
 | `fd` | `--one-file-system` |
 | `tree` | `-x` |
@@ -146,6 +148,8 @@ reading before you are refused:
 | `fd`, `fdfind` | `-d N`, `--one-file-system` | `walk-job -- fd ...` |
 | `tree` | `-L N`, `-x` | `walk-job -- tree ...` |
 | `du` | `-x` only — its `-d` prunes output, not the walk, so no depth flag bounds it | `walk-job -- du -sh DIR` |
+| `ncdu` | `-x` only — it has no depth option. `ncdu -f FILE` imports an earlier export and walks nothing | `walk-job -- ncdu -o FILE DIR`, then `ncdu -f FILE` |
+| `dust` | `-x` only — its `-d` prunes output, not the walk | `walk-job -- dust DIR` |
 | `grep`, `egrep`, `fgrep`, `zgrep`, `rgrep` | no depth flag exists; change tool: `rg --max-depth N`, or `find DIR -maxdepth N -type f -exec grep ... {} +` | `walk-job -- grep ...` |
 | `ugrep` | `--depth N` (also spelled `-N`). A bare directory operand is already depth 1, so the common shape is fine as typed; `-r` is what makes it unbounded | `walk-job -- ugrep ...` |
 | `rclone` | not wrapped: Layer 1 never sees it. The agent hook refuses it at a mount root, and the reaper ends one past the traversal budget on an expensive mount. `--max-depth` is not counted as a bound, and `--files-from` or `--no-traverse` does not exempt it. A remote-to-remote transfer is never charged | `walk-job -- rclone ...` |

@@ -126,6 +126,14 @@ directions, so try both before concluding either is broken.
 `du` has no shallower form: its `-d` and `--max-depth` prune the output, not
 the walk, so `du -d 1 DIR` costs exactly what `du -sh DIR` costs.
 
+`ncdu` and `dust` are judged the same way, and neither has a shallower form
+either (`dust -d` prunes the output too). To browse a guarded mount in
+`ncdu`, scan it in a job and open the export on the login node, which reads
+no directory:
+
+    walk-job -- ncdu -o FILE DIR
+    ncdu -f FILE
+
 ### Where is this file?
 
     find DIR -maxdepth N -name 'PATTERN'     # N from the table above
