@@ -332,6 +332,21 @@ def test_the_orphan_reason_carries_the_budget(page):
     assert "no time" not in reasons and "however young" not in reasons, reasons
 
 
+def test_the_page_says_sigkill_follows_only_a_survivor(page):
+    """#278: terminate() sends SIGTERM, waits the grace period, and sends
+    SIGKILL only to a process still running; the page must say so, not that
+    every kill ends in SIGKILL."""
+    flat = " ".join(page.split())
+    assert ("if the process is still running after a grace period, "
+            "`SIGKILL`") in flat, flat
+    assert "waits, then sends `SIGKILL`" not in flat, flat
+    with open(os.path.join(conftest.ROOT, "node", "reaper.py")) as f:
+        src = f.read()
+    body = src[src.index("def terminate("):]
+    body = body[:body.index("\ndef ")]
+    assert body.index('return "terminated"') < body.index("signal.SIGKILL"), body
+
+
 def test_the_page_says_an_allowed_scoped_walk_still_has_the_budget(page):
     """ADR-0040: the reaper names a scoped root past the budget, so the page
     that tells people a deep root may be walked unbounded must also say the
