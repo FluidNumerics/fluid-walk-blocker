@@ -41,7 +41,7 @@ def test_every_case_uses_a_fixture_path_or_a_sentinel():
     """A cwd in the matrix is a fixture path or a sentinel, never a path that
     exists only at a site (ADR-0014). The argv-grammar instructions say a
     real mount path in a row is a finding on its own."""
-    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive", "/")
+    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive")
     for case_id, _argv, cwd, _expected, _note in CASES:
         assert cwd in (FAST_CWD, "<FAST_DEEP>") or cwd.startswith(fixture_prefixes), case_id
         assert "/mnt" not in cwd, case_id
