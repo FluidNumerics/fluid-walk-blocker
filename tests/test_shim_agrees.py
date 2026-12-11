@@ -534,7 +534,9 @@ def test_a_size_tool_is_refused_with_advice_that_fits_a_size_question(
         assert "ncdu -f FILE" in stderr
         assert "walk-job -- ncdu ..." not in stderr
     else:
-        assert "walk-job -- %s" % argv[0] in stderr
+        assert "walk-job -- %s ..." % argv[0] in stderr
+        assert "-o FILE DIR" not in stderr
+        assert "-f FILE" not in stderr
     if flags:
         assert flags in stderr
     else:
