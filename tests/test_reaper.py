@@ -3775,6 +3775,7 @@ def test_the_kill_cap_signals_a_mount_root_walk_ahead_of_scoped_ones(
     assert [action[p] == "skipped_kill_cap" for p in (4140, 4141, 4142)] \
         == [False, True, True], entries
     assert sorted(set(killed)) == [4140, 4150], killed
+    assert killed[0] == 4150, killed
 
 
 # --------------------------------------------------------------------------
