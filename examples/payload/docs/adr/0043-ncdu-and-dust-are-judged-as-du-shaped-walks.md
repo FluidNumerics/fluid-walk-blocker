@@ -88,7 +88,7 @@ Both tools are wrapped in Layer 1 by default.
 - `dust --files-from FILE` and `--files0-from FILE` walk the listed paths
   and ignore the operands. The list is not in argv, so the operands, or the
   cwd, are charged, and the charge can name a cheap root while the walk
-  reads an expensive one. This is a known false allow at all three layers,
+  reads an expensive one. This is a known false allow in all three consumers,
   the same as `du --files0-from`.
 - `ncdu -o -f DIR` names an output file called `-f`: the value of `-o` is
   stepped over, so the call is still a walk of DIR.

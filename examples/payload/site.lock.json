@@ -52,7 +52,7 @@
     "docs/adr/0040-a-scoped-root-is-a-finding-past-the-budget.md": "14cc9dbb60f664081fcc2e939791a360c7cf43c6732bb8fe4a7d952f7cb6398f",
     "docs/adr/0041-rg-reads-stdin-when-it-is-a-pipe-file-or-socket.md": "f55a4e3fe8c7513c46fc8ce20850398ffef96d600ab0dd2beb26f2f1bb8ce681",
     "docs/adr/0042-rclone-is-judged-on-its-local-operands-by-the-hook-and-the-reaper.md": "2318fcc3e0008f40cc52046972ac5b1fa84693105f75d6d9625a688ef665ae6b",
-    "docs/adr/0043-ncdu-and-dust-are-judged-as-du-shaped-walks.md": "687143a3db31a85416e0248682713f37222c2b53e3c5d9bfdf8d0dc96e3bec9f",
+    "docs/adr/0043-ncdu-and-dust-are-judged-as-du-shaped-walks.md": "24b9b3a7f553c0e6f8a98ba9e7289d1baa1a67985e5b604eaa8771be1107775f",
     "docs/adr/TEMPLATE.md": "a9d5ef17b2abfd003eead4b7d800c94e54b2801d402e1f8834490f5c5fd09cc0",
     "docs/alternatives.md": "ebafcf65cd6af21f0e79126d904b4947365ee8b81882e439bd016ddd7c554d83",
     "docs/evidence.md": "67fc8e14a11b20c18cadf36e733e390c1016674e9c9398c534747c295db165b5",
