@@ -68,9 +68,13 @@ carries the site's decision.
 signals findings outside `NEVER_KILL`, whoever owns the process, up to
 `[reaper].max_kills` per poll and with `[reaper].kill_grace_s` between
 `SIGTERM` and `SIGKILL`; the rest of a poll's findings are recorded
-`skipped_kill_cap`. The cap is spent by cost: a finding with any root the
-shim refuses comes before one whose roots are all scoped subtrees
-(ADR-0040), and pid order decides within each group. `--kill-others`
+`skipped_kill_cap`. The cap is spent by cost: a finding that is not
+scoped-only (a root the shim refuses, or a fanout group) comes before one
+whose every resolved root is a scoped subtree (ADR-0040). A root that
+cannot be resolved does not count against a finding, so a walk with an
+unresolved relative root and otherwise scoped roots sits in the scoped
+group. Within each group the findings keep the classifier's order:
+per-process findings by pid, then fanout groups. `--kill-others`
 is removed from the parser and `skipped_other_user` from the action
 vocabulary.
 
@@ -143,4 +147,5 @@ Amended when issue #286 was decided. The Decision above read:
 > `SIGTERM` and `SIGKILL`; the rest of a poll's findings are recorded
 > `skipped_kill_cap`.
 
-It named no order, and the reaper spent the cap in pid order.
+It named no order, and the reaper spent the cap in the classifier's order:
+per-process findings by pid, then fanout groups.
