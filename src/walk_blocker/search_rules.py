@@ -1037,7 +1037,9 @@ PROFILES = (
     # on each operand's filesystem (measured). `--files-from` and
     # `--files0-from` make dust walk the listed paths and ignore its
     # operands; the list's contents are not in argv, so the operands, or
-    # the cwd, are charged instead, as du's `--files0-from` is. Every value
+    # the cwd, are charged, and the walk can escape the charge: a cheap
+    # charged root while the walk reads an expensive mount, a known false
+    # allow, as du's `--files0-from` is (ADR-0043). Every value
     # option takes exactly one word (measured, each followed by an operand).
     Profile(("dust",),
             always=True,

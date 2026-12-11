@@ -72,16 +72,24 @@ Both tools are wrapped in Layer 1 by default.
 ## Consequences
 
 - Under `action = "kill"`, an `ncdu` or `dust` past the traversal budget
-  with a root on an expensive mount is a `runaway_traversal`, or an
-  `orphan_traversal` when its parent is init, and is signalled. A site that
-  runs either as scheduled monitoring on the login node must move it to a
-  batch job, or under `walk-job`, before deploying this.
+  is a `runaway_traversal`, or an `orphan_traversal` when its parent is
+  init, and is signaled. This holds for a root on an expensive mount and,
+  through ADR-0040, for a scoped root. The reaper judges age, not
+  activity, so an `ncdu` left open to browse a finished scan is signaled
+  once it is older than `traversal_budget_s`. A site that runs `dust` as
+  scheduled monitoring on the login node must move it to a batch job or
+  `walk-job` first. A site that runs `ncdu` that way must run
+  `ncdu -o FILE DIR` in the batch job, because bare `ncdu DIR` exits 1 with
+  no terminal and walks nothing, and browse the result with
+  `ncdu -f FILE`.
 - `ncdu` scans only its last directory operand. Every operand is charged,
   so `ncdu /big /cheap` is refused for a walk of `/big` that ncdu would not
   make. That errs toward refusing, for a spelling nobody needs.
 - `dust --files-from FILE` and `--files0-from FILE` walk the listed paths
   and ignore the operands. The list is not in argv, so the operands, or the
-  cwd, are charged instead, as `du --files0-from` already is.
+  cwd, are charged, and the charge can name a cheap root while the walk
+  reads an expensive one. This is a known false allow at all three layers,
+  the same as `du --files0-from`.
 - `ncdu -o -f DIR` names an output file called `-f`: the value of `-o` is
   stepped over, so the call is still a walk of DIR.
 - `test_the_unwrapped_list_is_site_configuration` matches tool names as
