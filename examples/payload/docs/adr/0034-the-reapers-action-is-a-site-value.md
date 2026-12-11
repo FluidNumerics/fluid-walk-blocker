@@ -2,6 +2,7 @@
 
 **Status:** accepted, 2026-10-08
 The Decision clause "`[reaper].action` is a site value, `report` or `kill`, default `report`." is narrowed by ADR-0037: the key is required and has no default, and the superseded wording is recorded under "Superseded wording" below.
+The Decision's kill-cap clause was amended when issue #286 was decided: the cap is spent on a finding with a root the shim refuses before a scoped-only one, so scoped walks cannot hold a walk of a whole mount past the cap. The wording it replaced is recorded under "Superseded wording" below.
 **Narrows:** ADR-0028, "Under `--kill-others`, an orphaned walk is killed at the first poll after it passes the budget, so it may run for up to the budget plus one poll interval."
 **Evidence:** n/a, structural — see `docs/evidence.md`
 
@@ -67,7 +68,13 @@ carries the site's decision.
 signals findings outside `NEVER_KILL`, whoever owns the process, up to
 `[reaper].max_kills` per poll and with `[reaper].kill_grace_s` between
 `SIGTERM` and `SIGKILL`; the rest of a poll's findings are recorded
-`skipped_kill_cap`. `--kill-others`
+`skipped_kill_cap`. The cap is spent by cost: a finding that is not
+scoped-only (a root the shim refuses, or a fanout group) comes before one
+whose every resolved root is a scoped subtree (ADR-0040). A root that
+cannot be resolved does not count against a finding, so a walk with an
+unresolved relative root and otherwise scoped roots sits in the scoped
+group. Within each group the findings keep the classifier's order:
+per-process findings by pid, then fanout groups. `--kill-others`
 is removed from the parser and `skipped_other_user` from the action
 vocabulary.
 
@@ -101,6 +108,11 @@ run of `reaper.py --report` on a promoted node reports and signals nothing.
   (`test_the_preview_refuses_an_unmapped_action_without_a_traceback`). The
   tables in `deploy.py` are the schema's enum and nothing else, and
   `test_the_action_tables_are_exactly_the_schema_enum` pins that.
+- With more scoped walks past the budget than `[reaper].max_kills`, a
+  walk of a whole mount in the same poll is still signaled in that poll;
+  the scoped walks left over are recorded `skipped_kill_cap` and wait for
+  the next poll
+  (`test_the_kill_cap_signals_a_mount_root_walk_ahead_of_scoped_ones`).
 - `test_the_compiled_action_is_all_that_puts_kill_in_execstart`,
   `test_the_preview_and_the_install_agree_on_a_promoted_unit`,
   `test_a_promoted_site_stamps_kill_into_deploy_and_nowhere_else`,
@@ -126,3 +138,14 @@ Narrowed by ADR-0037. The Decision above read:
 
 The key has no default: a site that omits it, or the whole `[reaper]`
 table, is refused, and the shipped example states `kill`.
+
+Amended when issue #286 was decided. The Decision above read:
+
+> `kill` renders `--kill`, and `--kill` is the whole action: the reaper
+> signals findings outside `NEVER_KILL`, whoever owns the process, up to
+> `[reaper].max_kills` per poll and with `[reaper].kill_grace_s` between
+> `SIGTERM` and `SIGKILL`; the rest of a poll's findings are recorded
+> `skipped_kill_cap`.
+
+It named no order, and the reaper spent the cap in the classifier's order:
+per-process findings by pid, then fanout groups.

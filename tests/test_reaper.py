@@ -3746,6 +3746,152 @@ def test_a_scoped_walk_past_budget_with_a_parent_is_a_runaway(
     assert "runaway_traversal" not in reaper.NEVER_KILL
 
 
+def test_the_kill_cap_signals_a_mount_root_walk_ahead_of_scoped_ones(
+        tmp_path, procfs, mounts_path):
+    """#286: more scoped walks past budget than --max-kills, and one walk
+    of the whole mount at a higher pid. In pid order the scoped walks spent
+    the cap and the root walk ran a poll longer; by cost it is signaled
+    first, and pid order still decides among the scoped ones."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    for pid in (4140, 4141, 4142):
+        write_proc(procfs, pid, "find",
+                   ["find", "%s/%d" % (SCOPED_ROOT, pid), "-name", "x"],
+                   uid=UID_B, ppid=1, state="D", cpu_s=3600.0,
+                   age_s=9 * 3600)
+    write_proc(procfs, 4150, "find", ["find", "/scratch", "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    args = _stalling_kill_args(tmp_path, cg, procfs, mounts_path,
+                               extra=["--max-kills", "2"])
+
+    killed = []
+    reaper.run(args, sleep=lambda _s: None,
+               killer=lambda pid, sig: killed.append(pid),
+               alive=lambda pid: False)
+
+    entries = _read_audit(str(tmp_path / "audit.jsonl"))
+    action = {e["pid"]: e["action"] for e in entries}
+    assert action[4150] != "skipped_kill_cap", entries
+    assert [action[p] == "skipped_kill_cap" for p in (4140, 4141, 4142)] \
+        == [False, True, True], entries
+    assert sorted(set(killed)) == [4140, 4150], killed
+    assert killed[0] == 4150, killed
+
+
+def test_the_kill_cap_signals_a_fanout_group_ahead_of_scoped_walks(
+        tmp_path, procfs, mounts_path):
+    """ADR-0034: a fanout group is not a scoped-only finding, so it sorts
+    ahead of scoped walks past budget even though the classifier lists it
+    after them."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for pid in (4140, 4141, 4142):
+        write_proc(procfs, pid, "find",
+                   ["find", "%s/%d" % (SCOPED_ROOT, pid), "-name", "x"],
+                   uid=UID_B, ppid=1, state="D", cpu_s=3600.0,
+                   age_s=9 * 3600)
+    for i in range(16):
+        write_proc(procfs, 4200 + i, "find",
+                   ["find", "/scratch/shard%d" % i, "-maxdepth", "2",
+                    "-name", "x"],
+                   uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=120)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.verdict for f in findings] == \
+        ["orphan_traversal"] * 3 + ["fanout_traversal"]
+    args = _stalling_kill_args(tmp_path, cg, procfs, mounts_path,
+                               extra=["--max-kills", "1"])
+
+    killed = []
+    reaper.run(args, sleep=lambda _s: None,
+               killer=lambda pid, sig: killed.append(pid),
+               alive=lambda pid: False)
+
+    entries = _read_audit(str(tmp_path / "audit.jsonl"))
+    action = {e["pid"]: e["action"] for e in entries}
+    assert killed == [4200], killed
+    assert action[4200] == "terminated", entries
+    for pid in (4140, 4141, 4142):
+        assert action[pid] == "skipped_kill_cap", entries
+
+
+def test_an_unresolved_root_does_not_lift_a_scoped_walk_out_of_the_scoped_group(
+        tmp_path, procfs, mounts_path):
+    """ADR-0034: a walk whose resolved roots are all scoped stays in the
+    scoped group when it also has a root that cannot be resolved, so the
+    mount-root walk still takes the cap first."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    write_proc(procfs, 4140, "find",
+               ["find", "%s/4140" % SCOPED_ROOT, "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 4150, "grep",
+               ["grep", "-rIn", "pat", "relative_dir",
+                SCOPED_ROOT + "/4150"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 4160, "find", ["find", "/scratch", "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    unresolved = [f for f in findings if f.proc.pid == 4150]
+    assert len(unresolved) == 1, findings
+    assert unresolved[0].detail["reason"] == "in_scoped_subtree"
+    assert unresolved[0].detail["root_unresolved"] is True
+    args = _stalling_kill_args(tmp_path, cg, procfs, mounts_path,
+                               extra=["--max-kills", "2"])
+
+    killed = []
+    reaper.run(args, sleep=lambda _s: None,
+               killer=lambda pid, sig: killed.append(pid),
+               alive=lambda pid: False)
+
+    entries = _read_audit(str(tmp_path / "audit.jsonl"))
+    action = {e["pid"]: e["action"] for e in entries}
+    assert killed[0] == 4160, killed
+    assert sorted(set(killed)) == [4140, 4160], killed
+    assert action[4150] == "skipped_kill_cap", entries
+
+
+def test_the_kill_cap_orders_the_not_scoped_group_by_classifier_order(
+        tmp_path, procfs, mounts_path):
+    """ADR-0034: within the not-scoped-only group findings keep the
+    classifier's order (per-process findings by pid, then fanout groups),
+    and an unresolved root does not count against a finding."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    write_proc(procfs, 4130, "find",
+               ["find", "%s/4130" % SCOPED_ROOT, "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 4140, "find", ["find", "/scratch/a", "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 4150, "grep",
+               ["grep", "-rIn", "pat", "relative_dir", "/scratch/b"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for i in range(16):
+        write_proc(procfs, 4200 + i, "find",
+                   ["find", "/scratch/shard%d" % i, "-maxdepth", "2",
+                    "-name", "x"],
+                   uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=120)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.proc.pid for f in findings[:3]] == [4130, 4140, 4150], findings
+    assert findings[-1].verdict == "fanout_traversal", findings
+    detail = findings[2].detail
+    assert detail["root_unresolved"] is True, detail
+    assert detail["reason"] != "in_scoped_subtree", detail
+    args = _stalling_kill_args(tmp_path, cg, procfs, mounts_path,
+                               extra=["--max-kills", "3"])
+
+    killed = []
+    reaper.run(args, sleep=lambda _s: None,
+               killer=lambda pid, sig: killed.append(pid),
+               alive=lambda pid: False)
+
+    entries = _read_audit(str(tmp_path / "audit.jsonl"))
+    action = {e["pid"]: e["action"] for e in entries}
+    assert killed == [4140, 4150, 4200], killed
+    assert action[4130] == "skipped_kill_cap", entries
+
+
 # --------------------------------------------------------------------------
 # rclone (ADR-0042)
 # --------------------------------------------------------------------------

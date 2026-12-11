@@ -1783,6 +1783,19 @@ def run(args, out=sys.stdout, err=sys.stderr, sleep=time.sleep, killer=os.kill,
     # land"). Reported-only findings repeat the same action every poll, so
     # this is exactly where the redundant re-append stops.
 
+    # The cap is spent by cost, not by pid (#286): a finding with any root
+    # the shim refuses goes ahead of one whose resolved roots are all scoped
+    # subtrees, so a poll with more scoped walks than --max-kills still
+    # signals a walk of a whole mount. Stable, so the classifier's order
+    # (per process by pid, then fanout groups) holds within each group.
+    # traversal_roots() lists a refused root ahead of a scoped one, so
+    # hits[0] decides detail["reason"]: it is scoped only when every
+    # resolved hit is. An unresolved root adds no hit and does not move a
+    # finding out of the scoped group.
+    findings = sorted(
+        findings,
+        key=lambda f: f.detail.get("reason") == SCOPED_REASON)
+
     entries = []
     acted = 0
     failed_kills = 0
