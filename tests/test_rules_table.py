@@ -585,6 +585,53 @@ def test_an_unmodelled_leading_option_is_detectable():
         R.PROFILE_BY_NAME["grep"], ["grep", "-r", "/etc/passwd"]) is None
 
 
+@pytest.mark.parametrize("expr", [
+    ["-newer", "/r"], ["-anewer", "/r"], ["-cnewer", "/r"],
+    ["-newermt", "/r"], ["-Bnewer", "/r"], ["-samefile", "/r"],
+    ["-fprint", "/o"], ["-fprint0", "/o"], ["-fls", "/o"],
+    ["-fprintf", "/o", "%p"], ["-path", "/a/*"], ["-ipath", "/a/*"],
+    ["-wholename", "/a"], ["-regex", "/a.*"], ["-perm", "/222"],
+    ["-mtime", "-1", "-newer", "/r"],
+    ["-exec", "cat", "/r", ";"], ["-execdir", "cp", "{}", "/o", "+"],
+    ["-ok", "rm", "/r", ";"],
+])
+def test_a_predicate_value_is_not_an_unclaimed_root(expr):
+    """#281: an absolute word that is a predicate's value or part of a
+    command template is claimed; the walk is the cwd's."""
+    for tool in ("find", "bfs"):
+        prof = R.PROFILE_BY_NAME[tool]
+        assert R.unclaimed_absolute_root(
+            prof, [tool, "-name", "x"] + expr) is None
+
+
+@pytest.mark.parametrize("tool", ["find", "bfs"])
+def test_an_absolute_word_after_a_claimed_value_is_still_unclaimed(tool):
+    """A predicate claims only its own value: an absolute word after it,
+    which find rejects as a path after the expression and bfs walks,
+    stays suspicious."""
+    prof = R.PROFILE_BY_NAME[tool]
+    assert R.unclaimed_absolute_root(
+        prof, [tool, "-newer", "/r", "/big"]) == "/big"
+    assert R.unclaimed_absolute_root(
+        prof, [tool, "-fprintf", "/o", "%p", "/big"]) == "/big"
+
+
+@pytest.mark.parametrize("argv, word", [
+    (["bfs", "-depth", "/big"], "/big"),
+    (["bfs", "-depth", "2", "/big"], "/big"),
+    (["bfs", "-exit", "/big"], "/big"),
+    (["bfs", "-files0-from", "/list"], "/list"),
+    (["bfs", "-name", "x", "-f", "/big"], "/big"),
+    (["bfs", "-exec", "echo", "{}", "+", "/big"], "/big"),
+])
+def test_a_predicate_left_out_of_the_arity_table_claims_nothing(argv, word):
+    """bfs walks a path after the expression, and -depth, -exit (optional
+    argument) and -files0-from (its value names the roots) are left out of
+    FIND_PREDICATE_ARITY on purpose: the word after them stays unclaimed."""
+    prof = R.PROFILE_BY_NAME["bfs"]
+    assert R.unclaimed_absolute_root(prof, argv) == word
+
+
 def test_roots_can_report_what_it_actually_charged():
     prof = R.PROFILE_BY_NAME["find"]
     assert R.roots(prof, ["find", "-name", "x"], "/var/tmp") == ["/var/tmp"]

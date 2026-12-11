@@ -3328,6 +3328,44 @@ def tool_from_argv(argv, comm=None):
     return None
 
 
+# How many argv words each value-taking find/bfs predicate consumes, from
+# `find --help` and find(1) (GNU findutils 4.8.0) and `bfs --help` (bfs
+# 4.1.1). Read ONLY by unclaimed_absolute_root(): an absolute word that is a
+# predicate's value -- `-newer /ref`, `-fprint /out`, `-path /a/*`, `-perm
+# /222` -- is not a missed operand (#281). Never folded into value_flags,
+# which other consumers render and would then read differently. Numeric
+# predicates are listed too, so a negative value (`-mtime -1`) is consumed
+# and never mistaken for the next predicate. Optional-argument predicates
+# (bfs `-exit [STATUS]`, `-depth [N]`) are left out: their next word may
+# not be theirs. bfs `-files0-from FILE` is left out on purpose: its value
+# names the roots, so it must stay unclaimed.
+FIND_PREDICATE_ARITY = dict(
+    [(p, 1) for p in (
+        # tests
+        "-amin", "-anewer", "-atime", "-cmin", "-cnewer", "-ctime",
+        "-mmin", "-mtime", "-used", "-newer", "-samefile", "-since",
+        "-fstype", "-gid", "-uid", "-group", "-user", "-inum", "-links",
+        "-size", "-type", "-xtype", "-perm", "-context", "-xattrname",
+        "-name", "-iname", "-lname", "-ilname", "-path", "-ipath",
+        "-wholename", "-iwholename", "-regex", "-iregex",
+        # options that may appear among the predicates
+        "-maxdepth", "-mindepth", "-regextype", "-D", "-S", "-limit",
+        # actions
+        "-fls", "-fprint", "-fprint0", "-printf",
+    )]
+    + [("-fprintf", 2)])
+# The lettered families: GNU -newerXY, bfs -[aBcm]{newer,min,time,since}.
+_FIND_PREDICATE_FAMILY = re.compile(
+    r"-(newer[aBcmt][aBcmt]|[aBcm](newer|min|time|since))$")
+
+
+def _find_predicate_arity(token):
+    arity = FIND_PREDICATE_ARITY.get(token)
+    if arity is None and _FIND_PREDICATE_FAMILY.match(token):
+        arity = 1
+    return arity or 0
+
+
 def unclaimed_absolute_root(profile, argv):
     """An absolute path in argv that the operand scan never charged, or None.
 
@@ -3344,9 +3382,15 @@ def unclaimed_absolute_root(profile, argv):
     where /etc/fstab is a predicate's value and the scan is perfectly
     correct.
 
-    This is a REPORTING signal, for Layer 2, and not a refusal: `find -newer
-    /etc/fstab` with no path operand would trip it, and an advisory layer that
-    refuses a correct command is how people learn to alias around it. Layer 1
+    A predicate's value is claimed, not unclaimed (FIND_PREDICATE_ARITY,
+    #281): `find -newer /etc/fstab` with no path operand walks the cwd, and
+    reading /etc/fstab as a missed root made it `unparsed_traversal`, never
+    killed, at any age.
+
+    This is a REPORTING signal, for Layer 2, and not a refusal: an
+    unmodelled option it still trips on may be a correct command, and an
+    advisory layer that refuses a correct command is how people learn to
+    alias around it. Layer 1
     gets precision from the flag lists instead; Layer 2 gets suspicion from
     this, because a backstop that stays silent about a grammar it could not
     parse is the one answer it must never give.
@@ -3361,9 +3405,19 @@ def unclaimed_absolute_root(profile, argv):
         return None
     if roots(profile, argv, "", stdin_is_tty=False, fallback=False):
         return None
-    for token in argv[1:]:
+    # A predicate's value and a command template are claimed, so
+    # `find -name x -newer /ref` or `find -exec cat /etc/x ';'` roots at the
+    # cwd as the scan said (#281). An absolute word after an option this
+    # table does not model, `bfs -Q z / -name x`, is still unclaimed.
+    i = 1
+    while i < len(argv):
+        token = argv[i]
+        if token in profile.exec_flags:
+            i = skip_exec_body(profile, argv, i)
+            continue
         if token.startswith("/"):
             return token
+        i += 1 + _find_predicate_arity(token)
     return None
 
 
