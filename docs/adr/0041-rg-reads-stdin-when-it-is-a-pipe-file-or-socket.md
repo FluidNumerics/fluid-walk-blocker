@@ -1,7 +1,7 @@
 # ADR-0041: rg searching with no path walks the cwd unless stdin is a pipe, a file or a socket
 
 **Status:** accepted, 2026-12-07
-The Decision's file-type wording was amended when issue #295 was decided: a regular file on stdin counts as readable only when it is not empty, and the shim adds `-s` to its `-f` test. The wording it replaced is recorded under "Superseded wording" below.
+The Decision's file-type wording was amended when issue #295 was decided: a regular file on stdin counts as readable only when its stat size is above 0, and the shim adds `-s` to its `-f` test. The wording it replaced is recorded under "Superseded wording" below.
 **Evidence:** n/a: measurements on the tool (rg 15.2.0 with no path on each kind of stdin); no site evidence
 
 ## Context
@@ -44,7 +44,7 @@ Two alternatives were on the table.
 
 A Profile may set `fallback_unless_readable_stdin`: its default-root fallback
 applies unless the tool is in search mode with stdin unused and stdin is a
-pipe or FIFO, a socket or a non-empty regular file. For rg, search mode with stdin
+pipe or FIFO, a socket or a regular file whose stat size is above 0. For rg, search mode with stdin
 unused means neither `--files` nor a pattern list read from stdin by `-f -`
 (`stdin_pattern_flags`, in every spelling); either walks the cwd whatever
 stdin is. rg sets it, and no other Profile does. Each consumer reads the one
@@ -56,7 +56,7 @@ reads a pipe, a here-document or a here-string into the command. The table
 takes the fact as `stdin_is_readable`, False by default, so an unknown stdin
 keeps the walk charged, and it decides the search mode itself.
 
-## Anonymous inodes and empty files (#295)
+## Anonymous inodes and size-0 files (#295)
 
 Measured on ripgrep 15.2.0, bash 5.1.8 and dash on Linux 5.14, with `rg
 PAT` and no path, in a directory holding a match one level down:
@@ -82,9 +82,10 @@ Three ways to agree were weighed.
 
 - **`-s` beside `-f`, chosen.** An anonymous inode's size is 0, so
   `[ -f /dev/stdin ] && [ -s /dev/stdin ]` is false for it under both
-  shells, with no fork. An empty regular file is false too, which rg reads
-  as 0 bytes and does not walk on; the reaper reads the size from the same
-  `stat` so that the layers agree on it.
+  shells, with no fork. A regular file whose size is 0 is false too: an
+  empty file, and procfs and cgroupfs files, which rg reads and does not
+  walk on; the reaper reads the size from the same `stat` so that the
+  layers agree on it.
 - **Read the link.** `readlink /proc/self/fd/0` names `pipe:`, `socket:`
   and `anon_inode:` descriptors without a `stat`. It was rejected: no shell
   the shim runs under has `readlink` built in, so it would be a second
@@ -106,16 +107,29 @@ Three ways to agree were weighed.
 - `rg PATTERN` on an anonymous inode (an epoll, eventfd or inotify fd) is
   judged a walk of the cwd by the shim under bash and dash and by the
   reaper, as rg makes one (#295).
-- Accepted: `rg PATTERN < empty-file` is judged a walk of the cwd by the shim
-  and the reaper, although rg reads 0 bytes and walks nothing. On an
-  expensive cwd the shim refuses it. The error is a refusal, never a miss.
-- Unchanged: the shim's `stat` of `/dev/stdin` waits on the server when
-  stdin is a regular file on a stalled network mount (#290). Measured on a
-  FUSE mount whose server was stopped, each of `-p`, `-S`, `-f` and
-  `stat -L /dev/fd/0` waited until the connection was aborted, while
-  `[ -t 0 ]` and a `readlink` of the fd returned at once. The wait is only
-  on rg's no-path branch, where rg's own `read` of the same stdin would wait
-  on the same server, so it adds no hang that rg does not have.
+- Accepted: `rg PATTERN < file` is judged a walk of the cwd by the shim and
+  the reaper when the file's stat size is 0, although rg reads it and walks
+  nothing. Such files are an empty file and procfs and cgroupfs files such
+  as /proc/cpuinfo, /proc/self/status, /proc/version and
+  /sys/fs/cgroup/cgroup.procs. (rg reads /proc/cpuinfo from stdin and
+  prints 14 with no filename.) sysfs files such as
+  /sys/kernel/uevent_seqnum report 4096 and are not affected. On an
+  expensive cwd the shim refuses it, and the workaround is
+  `rg PAT /proc/cpuinfo` or a pipe. The error is a refusal, never a miss.
+- Changed in count, not in kind: the shim's `stat` of `/dev/stdin` waits
+  on the server when stdin is a regular file on a stalled network mount
+  (#290). `-s` adds a fourth `stat` of `/dev/stdin` (strace: 4 at this
+  change, 3 before) after `-f`. Measured on a FUSE mount whose server was
+  stopped, each of `-p`, `-S`, `-f` and `stat -L /dev/fd/0` waited until
+  the connection was aborted; `-s` was not measured on a stalled mount, and
+  each stat waits separately. The wait is only on rg's no-path branch,
+  where rg's own `read` of the same stdin would wait on the same server, so
+  it adds no hang that rg does not have.
+- The reaper reads the size of fd 0 at each poll, while the shim reads it
+  once at start. A stdin file truncated to size 0 while rg is still reading
+  it is charged as a walk of the cwd from the next poll. A size-0
+  pseudo-file that an ordinary user can open, such as /proc/cpuinfo,
+  returns at once, so it does not extend rg's run.
 - The reaper reads `stdin_readable` as None when `/proc/<pid>/fd/0` is behind
   the ptrace gate. The fallback is then charged against a cwd behind the same
   gate, which is unreadable, so nothing is invented (ADR-0011's argument).

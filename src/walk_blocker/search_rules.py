@@ -491,14 +491,17 @@ class Profile(object):
                    (fzf), which never charges positional operands at all.
     fallback_unless_readable_stdin -- the default_root fallback applies
                    unless rg is searching (not `--files`, not `-f -`) and
-                   stdin is a pipe, a FIFO, a socket or a non-empty regular
-                   file. In that mode rg with no path operand searches stdin
+                   stdin is a pipe, a FIFO, a socket or a regular file
+                   whose stat size is above 0. In that mode rg with no path operand searches stdin
                    when it is one of those, and walks the working directory,
                    recursively and unbounded, when it is not: a terminal,
                    /dev/null, an anonymous inode (an epoll, eventfd or
-                   inotify fd) or a closed fd 0. An empty regular file, which
-                   rg reads as 0 bytes, is counted as not readable, as the
-                   shim's `-s` test reads it (#295). Measured on ripgrep 15.2.0. A terminal test
+                   inotify fd) or a closed fd 0. A regular file whose stat
+                   size is 0 is counted as not readable, as the shim's `-s`
+                   test reads it (#295): an empty file, and pseudo-files such
+                   as /proc/cpuinfo and /sys/fs/cgroup/cgroup.procs, which rg
+                   reads from stdin without walking. The error is a refusal,
+                   never a missed walk. Measured on ripgrep 15.2.0. A terminal test
                    alone would miss `rg PAT </dev/null` under cron or nohup,
                    which really walks, so this is its own fact rather than
                    fallback_needs_tty. See ADR-0041.
