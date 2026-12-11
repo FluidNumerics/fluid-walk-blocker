@@ -3851,6 +3851,47 @@ def test_an_unresolved_root_does_not_lift_a_scoped_walk_out_of_the_scoped_group(
     assert action[4150] == "skipped_kill_cap", entries
 
 
+def test_the_kill_cap_orders_the_not_scoped_group_by_classifier_order(
+        tmp_path, procfs, mounts_path):
+    """ADR-0034: within the not-scoped-only group findings keep the
+    classifier's order (per-process findings by pid, then fanout groups),
+    and an unresolved root does not count against a finding."""
+    cg = tmp_path / "cg"
+    write_slice(cg, UID_B, io_full_total=60.0 * 1e6)
+    write_proc(procfs, 4130, "find",
+               ["find", "%s/4130" % SCOPED_ROOT, "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 4140, "find", ["find", "/scratch/a", "-name", "x"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 4150, "grep",
+               ["grep", "-rIn", "pat", "relative_dir", "/scratch/b"],
+               uid=UID_B, ppid=1, state="D", cpu_s=3600.0, age_s=9 * 3600)
+    write_proc(procfs, 500, "bash", ["-bash"], uid=UID_B, ppid=1, state="S")
+    for i in range(16):
+        write_proc(procfs, 4200 + i, "find",
+                   ["find", "/scratch/shard%d" % i, "-maxdepth", "2",
+                    "-name", "x"],
+                   uid=UID_B, ppid=500, state="D", cpu_s=5.0, age_s=120)
+    findings = reaper.classify(scan(procfs), read_mounts(mounts_path))
+    assert [f.proc.pid for f in findings[:3]] == [4130, 4140, 4150], findings
+    assert findings[-1].verdict == "fanout_traversal", findings
+    detail = findings[2].detail
+    assert detail["root_unresolved"] is True, detail
+    assert detail["reason"] != "in_scoped_subtree", detail
+    args = _stalling_kill_args(tmp_path, cg, procfs, mounts_path,
+                               extra=["--max-kills", "3"])
+
+    killed = []
+    reaper.run(args, sleep=lambda _s: None,
+               killer=lambda pid, sig: killed.append(pid),
+               alive=lambda pid: False)
+
+    entries = _read_audit(str(tmp_path / "audit.jsonl"))
+    action = {e["pid"]: e["action"] for e in entries}
+    assert killed == [4140, 4150, 4200], killed
+    assert action[4130] == "skipped_kill_cap", entries
+
+
 # --------------------------------------------------------------------------
 # rclone (ADR-0042)
 # --------------------------------------------------------------------------
