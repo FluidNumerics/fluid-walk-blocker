@@ -972,9 +972,17 @@ def refusal_text(finding):
                   "    find PATH -maxdepth %d -type f -exec %s ... {} +"
                   % (MAXDEPTH_ALLOWED, r.tool),
                   "or start at least %d components below %s." % (UNSCOPED_DEPTH, r.mount)]
-    lines += ["", "Or run it off the login node, under a limit the scheduler enforces:",
-              "    walk-job -- %s ...          # see walk-job -h" % r.tool,
-              "",
+    lines += ["", "Or run it off the login node, under a limit the scheduler enforces:"]
+    if profile.totals and profile.walkless_flags:
+        # A size tool with an import mode (ncdu, ADR-0043) is interactive:
+        # in a batch job it has no terminal, exits 1 and walks nothing. Its
+        # export runs there instead; the import walks nothing on the node.
+        lines += ["    walk-job -- %s -o FILE DIR  # see walk-job -h" % r.tool,
+                  "then browse the result here, which walks nothing:",
+                  "    %s -f FILE" % r.tool]
+    else:
+        lines += ["    walk-job -- %s ...          # see walk-job -h" % r.tool]
+    lines += ["",
               "This hook is advisory (ADR-0036), like the shim it stands in for.",
               "Do not work around it: if this walk is wanted, ask the user. Only",
               "the user may set %s=1 where Claude Code runs, which" % R.ESCAPE_HATCH,

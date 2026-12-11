@@ -528,7 +528,13 @@ def test_a_size_tool_is_refused_with_advice_that_fits_a_size_question(
     assert "a total cannot be known without" in stderr
     assert "rg --max-depth" not in stderr
     assert "-exec %s" % argv[0] not in stderr
-    assert "walk-job -- %s" % argv[0] in stderr
+    if argv[0] == "ncdu":
+        # bare ncdu in a batch job has no terminal: exit 1, nothing walked
+        assert "walk-job -- ncdu -o FILE DIR" in stderr
+        assert "ncdu -f FILE" in stderr
+        assert "walk-job -- ncdu ..." not in stderr
+    else:
+        assert "walk-job -- %s" % argv[0] in stderr
     if flags:
         assert flags in stderr
     else:

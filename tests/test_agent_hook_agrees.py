@@ -403,7 +403,13 @@ def test_a_size_tool_is_refused_with_advice_that_fits_a_size_question(
     assert "a total cannot be known without" in reason
     assert "rg --max-depth" not in reason
     assert "has no depth flag" not in reason
-    assert "walk-job -- %s ..." % tool in reason
+    if tool == "ncdu":
+        # bare ncdu in a batch job has no terminal: exit 1, nothing walked
+        assert "walk-job -- ncdu -o FILE DIR" in reason
+        assert "ncdu -f FILE" in reason
+        assert "walk-job -- ncdu ..." not in reason
+    else:
+        assert "walk-job -- %s ..." % tool in reason
     if flags:
         assert "depth-looking flags %s" % flags in reason
     else:

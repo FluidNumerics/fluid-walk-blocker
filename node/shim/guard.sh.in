@@ -2704,7 +2704,16 @@ fi
     # rather than explained: `walk-job -h` is on the node and this message is
     # already at the length where people stop reading.
     printf '\nOr run it off the login node, under a limit the scheduler enforces:\n'
-    printf '    walk-job -- %s ...          # see walk-job -h\n' "$sg_tool"
+    if [ "$sg_totals" -eq 1 ] && [ -n "$sg_walkless" ]; then
+        # A size tool with an import mode (ncdu, ADR-0043) is interactive:
+        # in a batch job it has no terminal, exits 1 and walks nothing. Its
+        # export runs there instead; the import walks nothing on the node.
+        printf '    walk-job -- %s -o FILE DIR  # see walk-job -h\n' "$sg_tool"
+        printf 'then browse the result here, which walks nothing:\n'
+        printf '    %s -f FILE\n' "$sg_tool"
+    else
+        printf '    walk-job -- %s ...          # see walk-job -h\n' "$sg_tool"
+    fi
 
     printf '\nThis guard is advisory: /usr/bin/%s bypasses it. Set @@ESCAPE@@=1 to\n' "$sg_tool"
     printf 'override this refusal; refusals and overrides are recorded in the journal:\n'
