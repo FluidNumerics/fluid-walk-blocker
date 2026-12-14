@@ -111,7 +111,7 @@ Three ways to agree were weighed.
   the reaper when the file's stat size is 0, although rg reads it and walks
   nothing. Such files are an empty file and procfs and cgroupfs files such
   as /proc/cpuinfo, /proc/self/status, /proc/version and
-  /sys/fs/cgroup/cgroup.procs. (rg reads /proc/cpuinfo from stdin and
+  /sys/fs/cgroup/cgroup.procs. (`rg -c processor < /proc/cpuinfo`
   prints 14 with no filename.) sysfs files such as
   /sys/kernel/uevent_seqnum report 4096 and are not affected. On an
   expensive cwd the shim refuses it, and the workaround is

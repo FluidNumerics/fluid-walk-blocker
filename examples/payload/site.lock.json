@@ -50,7 +50,7 @@
     "docs/adr/0038-a-disabled-shells-hook-counts-toward-the-marker-when-proven-ours.md": "6c8032a910f6f21c8b0e3d2ecb6862cebbb6e48952f70a9ee1973301062c5e68",
     "docs/adr/0039-a-login-inside-a-service-unit-is-labelled-from-site-named-login-units.md": "24c5f64613e3cb4980a0684a36c440f85fef1beab4ec7e5a1ddd4445a4bc6452",
     "docs/adr/0040-a-scoped-root-is-a-finding-past-the-budget.md": "14cc9dbb60f664081fcc2e939791a360c7cf43c6732bb8fe4a7d952f7cb6398f",
-    "docs/adr/0041-rg-reads-stdin-when-it-is-a-pipe-file-or-socket.md": "dc27c335f198c98963fd23ce6e7364d73d970d14c36c51ce7d0442956fac5587",
+    "docs/adr/0041-rg-reads-stdin-when-it-is-a-pipe-file-or-socket.md": "dce326c32529b8282f873e8e42ada192786d86a016125dbf4ab8249a5e196e2e",
     "docs/adr/0042-rclone-is-judged-on-its-local-operands-by-the-hook-and-the-reaper.md": "2318fcc3e0008f40cc52046972ac5b1fa84693105f75d6d9625a688ef665ae6b",
     "docs/adr/0043-ncdu-and-dust-are-judged-as-du-shaped-walks.md": "24b9b3a7f553c0e6f8a98ba9e7289d1baa1a67985e5b604eaa8771be1107775f",
     "docs/adr/TEMPLATE.md": "a9d5ef17b2abfd003eead4b7d800c94e54b2801d402e1f8834490f5c5fd09cc0",
