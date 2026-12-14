@@ -370,7 +370,7 @@ def test_ugrep_with_no_operand_splits_on_whether_stdin_is_a_terminal(mounts, pol
 
 def test_rg_with_no_path_walks_the_cwd_unless_stdin_is_readable(mounts, policy, node_fs):
     """In search mode with stdin unused, rg with no path operand searches
-    stdin when it is a pipe, a FIFO, a socket or a regular file, and walks the
+    stdin when it is a pipe, a FIFO, a socket or a regular file with a stat size above 0, and walks the
     cwd otherwise: at a terminal, on /dev/null, and with fd 0 closed. Measured
     on ripgrep 15.2.0 (ADR-0041). `--files` and `-f -` walk on every stdin;
     see test_rg_files_and_pattern_from_stdin_walk. The terminal test alone is

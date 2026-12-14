@@ -646,12 +646,13 @@ def read_proc(pid, uptime, proc_root="/proc"):
     # consoles and serial lines, 5 for /dev/tty and /dev/console.
     stdin_tty = None
     # The same stat answers rg's question too: whether stdin is a pipe or
-    # FIFO, a socket or a regular file, which rg searches instead of walking
-    # the cwd (ADR-0041). Here a CLOSED fd 0 (ENOENT) is a known answer, not
-    # an unknown one: rg with no stdin walks the cwd, so it is False. Any
+    # FIFO, a socket or a regular file whose stat size is above 0, which rg
+    # searches instead of walking the cwd (ADR-0041). Here a CLOSED fd 0
+    # (ENOENT) is a known answer, not an unknown one: rg with no stdin walks
+    # the cwd, so it is False. Any
     # other failure -- the ptrace gate on another user's process -- is None,
     # and the cwd behind the same gate is unreadable too. This is the file
-    # type only. traversal_roots still charges the cwd for `--files` and
+    # type and size only. traversal_roots still charges the cwd for `--files` and
     # `-f -`, which walk it whatever stdin is.
     stdin_readable = None
     try:
@@ -659,8 +660,16 @@ def read_proc(pid, uptime, proc_root="/proc"):
         major = os.major(st.st_rdev)
         stdin_tty = bool(S_ISCHR(st.st_mode)
                          and (major in (4, 5) or 136 <= major <= 143))
+        # A regular file counts only when its stat size is above 0, the
+        # shim's `[ -f ] && [ -s ]`. A size-0 file -- an empty file, or a
+        # pseudo-file such as /proc/cpuinfo or /sys/fs/cgroup/cgroup.procs,
+        # which rg reads from stdin without walking -- is judged a walk of
+        # the cwd: a refusal, never a missed walk. An anonymous inode
+        # (epoll, eventfd, inotify) has file type 0, so S_ISREG is already
+        # false for it here, as rg's own reading is; bash's `-f` is not,
+        # hence the shim's `-s` (#295).
         stdin_readable = bool(S_ISFIFO(st.st_mode) or S_ISSOCK(st.st_mode)
-                              or S_ISREG(st.st_mode))
+                              or (S_ISREG(st.st_mode) and st.st_size > 0))
     except FileNotFoundError:
         stdin_readable = False
     except OSError:

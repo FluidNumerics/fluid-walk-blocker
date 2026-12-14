@@ -2881,7 +2881,7 @@ def test_a_closed_stdin_is_not_a_terminal_even_with_a_readable_cwd(
 
 def test_read_proc_tells_rg_whether_stdin_is_readable(procfs, tmp_path):
     """rg searches stdin when it is a pipe or FIFO, a socket or a regular
-    file (ADR-0041). The same stat that answers `stdin_tty` answers this. A
+    file with a stat size above 0 (ADR-0041). The same stat that answers `stdin_tty` answers this. A
     CLOSED fd 0 is a known answer here, not an unknown one: rg with no stdin
     walks the cwd, so it reads False."""
     fifo = str(tmp_path / "fifo")
@@ -2905,6 +2905,68 @@ def test_read_proc_tells_rg_whether_stdin_is_readable(procfs, tmp_path):
     assert procs[9003].stdin_readable is False, "/dev/null is not"
     assert procs[9004].stdin_readable is False, "a terminal is not"
     assert procs[9005].stdin_readable is False, "a closed fd 0 is not"
+
+
+def anonymous_inodes():
+    """(name, fd) for an epoll, an eventfd and an inotify descriptor: the
+    anonymous inodes, of file type 0 and size 0. libc for the last two, since
+    os.eventfd is new in Python 3.10 and the suite runs from 3.9."""
+    import ctypes
+    import select
+    libc = ctypes.CDLL(None, use_errno=True)
+    epoll = select.epoll()
+    fds = [("epoll", os.dup(epoll.fileno())),
+           ("eventfd", libc.eventfd(0, 0)),
+           ("inotify", libc.inotify_init1(0))]
+    epoll.close()
+    for name, fd in fds:
+        assert fd >= 0, "%s could not be made: errno %d" % (name, ctypes.get_errno())
+        assert os.fstat(fd).st_mode & 0o170000 == 0, (
+            "precondition: %s should have file type 0" % name)
+    return fds
+
+
+def test_read_proc_reads_an_anonymous_inode_or_an_empty_file_as_unreadable(
+        procfs, tmp_path):
+    """#295. rg walks the cwd when stdin is an anonymous inode (an epoll,
+    eventfd or inotify fd), and the shim reads an empty regular file the same
+    way (ADR-0041), so the reaper must too. Each fake fd/0 links to the real
+    descriptor in this process's /proc, so os.stat reaches a real anonymous
+    inode. A non-empty file is the positive control, and a 1-byte file pins
+    the size test at 0 (R4.1). A directory has a stat size above 0 and rg
+    walks the cwd from it, so it pins the file-type test beside the size
+    test (R4.2)."""
+    empty = tmp_path / "empty"
+    empty.write_bytes(b"")
+    full = tmp_path / "full"
+    full.write_bytes(b"x\n")
+    one_byte = tmp_path / "one-byte"
+    one_byte.write_bytes(b"x")
+    directory = tmp_path / "dir"
+    directory.mkdir()
+    (directory / "a.txt").write_bytes(b"needle\n")
+    assert os.stat(str(directory)).st_size > 0, (
+        "precondition: this filesystem reports size 0 for a directory")
+    anon = anonymous_inodes()
+    try:
+        for offset, (_name, fd) in enumerate(anon):
+            write_proc(procfs, 9020 + offset, "rg", ["rg", "pat"],
+                       stdin="/proc/%d/fd/%d" % (os.getpid(), fd))
+        write_proc(procfs, 9030, "rg", ["rg", "pat"], stdin=str(empty))
+        write_proc(procfs, 9031, "rg", ["rg", "pat"], stdin=str(full))
+        write_proc(procfs, 9032, "rg", ["rg", "pat"], stdin=str(one_byte))
+        write_proc(procfs, 9033, "rg", ["rg", "pat"], stdin=str(directory))
+        procs = scan(procfs)
+    finally:
+        for _name, fd in anon:
+            os.close(fd)
+    for offset, (name, _fd) in enumerate(anon):
+        assert procs[9020 + offset].stdin_readable is False, "%s is not readable" % name
+    assert procs[9030].stdin_readable is False, "an empty regular file is not"
+    assert procs[9031].stdin_readable is True, "a non-empty regular file is"
+    assert procs[9032].stdin_readable is True, "a 1-byte regular file is"
+    assert procs[9033].stdin_readable is False, (
+        "a directory is not, though its stat size is above 0: rg walks the cwd")
 
 
 def test_read_proc_counts_a_socket_on_stdin_as_readable(procfs, tmp_path, monkeypatch):
