@@ -1728,9 +1728,16 @@ def _stdin_fd(kind, tmp_path):
         assert fd >= 0, "%s could not be made: errno %d" % (kind, ctypes.get_errno())
     elif kind == "proc-cpuinfo":
         fd = os.open("/proc/cpuinfo", os.O_RDONLY)
+    elif kind == "directory":
+        feed = tmp_path / kind
+        feed.mkdir()
+        (feed / "a.txt").write_bytes(b"error\n")
+        assert os.stat(str(feed)).st_size > 0, (
+            "precondition: this filesystem reports size 0 for a directory")
+        fd = os.open(str(feed), os.O_RDONLY)
     else:
         feed = tmp_path / kind
-        feed.write_bytes(b"" if kind == "empty-file" else b"error\n")
+        feed.write_bytes({"empty-file": b"", "one-byte-file": b"x"}.get(kind, b"error\n"))
         fd = os.open(str(feed), os.O_RDONLY)
     return fd
 
@@ -1738,7 +1745,8 @@ def _stdin_fd(kind, tmp_path):
 @pytest.mark.parametrize("shell", ("dash", "bash"))
 @pytest.mark.parametrize("kind, walks", [("epoll", True), ("eventfd", True),
                                          ("inotify", True), ("empty-file", True),
-                                         ("proc-cpuinfo", True), ("file", False)])
+                                         ("proc-cpuinfo", True), ("directory", True),
+                                         ("file", False), ("one-byte-file", False)])
 def test_rg_on_an_anonymous_inode_or_an_empty_file_walks_the_cwd(
         shell, kind, walks, shim_env, mounts, policy, node_fs, tmp_path):
     """#295. rg walks the cwd when stdin is an anonymous inode (epoll,
@@ -1749,7 +1757,9 @@ def test_rg_on_an_anonymous_inode_or_an_empty_file_walks_the_cwd(
     refusal where rg would read 0 bytes, accepted in ADR-0041. So is a
     size-0 pseudo-file such as /proc/cpuinfo, which rg reads. A non-empty
     file is the control. The table is asked the same question with the
-    answer the reaper reads for the same fd."""
+    answer the reaper reads for the same fd. A 1-byte file pins the size
+    test at 0 (R4.1); a directory, whose stat size is above 0 and from which
+    rg walks the cwd, pins the file-type tests beside `-s` (R4.2)."""
     from conftest import shim_invocation
 
     real = shutil.which(shell)

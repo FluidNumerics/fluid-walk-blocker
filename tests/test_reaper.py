@@ -2932,11 +2932,21 @@ def test_read_proc_reads_an_anonymous_inode_or_an_empty_file_as_unreadable(
     eventfd or inotify fd), and the shim reads an empty regular file the same
     way (ADR-0041), so the reaper must too. Each fake fd/0 links to the real
     descriptor in this process's /proc, so os.stat reaches a real anonymous
-    inode. A non-empty file is the positive control."""
+    inode. A non-empty file is the positive control, and a 1-byte file pins
+    the size test at 0 (R4.1). A directory has a stat size above 0 and rg
+    walks the cwd from it, so it pins the file-type test beside the size
+    test (R4.2)."""
     empty = tmp_path / "empty"
     empty.write_bytes(b"")
     full = tmp_path / "full"
     full.write_bytes(b"x\n")
+    one_byte = tmp_path / "one-byte"
+    one_byte.write_bytes(b"x")
+    directory = tmp_path / "dir"
+    directory.mkdir()
+    (directory / "a.txt").write_bytes(b"needle\n")
+    assert os.stat(str(directory)).st_size > 0, (
+        "precondition: this filesystem reports size 0 for a directory")
     anon = anonymous_inodes()
     try:
         for offset, (_name, fd) in enumerate(anon):
@@ -2944,6 +2954,8 @@ def test_read_proc_reads_an_anonymous_inode_or_an_empty_file_as_unreadable(
                        stdin="/proc/%d/fd/%d" % (os.getpid(), fd))
         write_proc(procfs, 9030, "rg", ["rg", "pat"], stdin=str(empty))
         write_proc(procfs, 9031, "rg", ["rg", "pat"], stdin=str(full))
+        write_proc(procfs, 9032, "rg", ["rg", "pat"], stdin=str(one_byte))
+        write_proc(procfs, 9033, "rg", ["rg", "pat"], stdin=str(directory))
         procs = scan(procfs)
     finally:
         for _name, fd in anon:
@@ -2952,6 +2964,9 @@ def test_read_proc_reads_an_anonymous_inode_or_an_empty_file_as_unreadable(
         assert procs[9020 + offset].stdin_readable is False, "%s is not readable" % name
     assert procs[9030].stdin_readable is False, "an empty regular file is not"
     assert procs[9031].stdin_readable is True, "a non-empty regular file is"
+    assert procs[9032].stdin_readable is True, "a 1-byte regular file is"
+    assert procs[9033].stdin_readable is False, (
+        "a directory is not, though its stat size is above 0: rg walks the cwd")
 
 
 def test_read_proc_counts_a_socket_on_stdin_as_readable(procfs, tmp_path, monkeypatch):
