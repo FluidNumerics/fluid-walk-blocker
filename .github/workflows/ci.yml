@@ -209,9 +209,11 @@ jobs:
             --out examples/payload --check
 
       - name: No unfilled placeholder in any generated file
+        # Not `! grep`: bash's errexit ignores a negated command, so only the
+        # last line's status could fail the step (SC2251).
         run: |
-          ! grep -r '@@' examples/payload --exclude-dir=docs --exclude=README.md
-          ! grep '@@' examples/payload/docs/what-to-run-instead.md
+          if grep -r '@@' examples/payload --exclude-dir=docs --exclude=README.md; then exit 1; fi
+          if grep '@@' examples/payload/docs/what-to-run-instead.md; then exit 1; fi
 
   # Report-only, on purpose. A GitHub runner is a machine class nobody has
   # characterized: the budgets a site records are calibrated against its own
