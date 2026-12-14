@@ -37,13 +37,21 @@ def test_rule_table(case_id, argv, cwd, expected, note, mounts, policy, node_fs)
     assert (refusal is not None) is expected, "%s: %s" % (case_id, note)
 
 
+FIXTURE_ROOTS = ("/home", "/var", "/tmp", "/scratch", "/archive")
+
+
+def _under_a_fixture_root(cwd):
+    """A fixture root itself or a path under it: `/scratch2/proj` is not
+    under `/scratch`."""
+    return any(cwd == r or cwd.startswith(r + "/") for r in FIXTURE_ROOTS)
+
+
 def test_every_case_uses_a_fixture_path_or_a_sentinel():
     """A cwd in the matrix is a fixture path or a sentinel, never a path that
     exists only at a site (ADR-0014). The argv-grammar instructions say a
     real mount path in a row is a finding on its own."""
-    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive", "/")
     for case_id, _argv, cwd, _expected, _note in CASES:
-        assert cwd in (FAST_CWD, "<FAST_DEEP>") or cwd.startswith(fixture_prefixes), case_id
+        assert cwd in (FAST_CWD, "<FAST_DEEP>") or _under_a_fixture_root(cwd), case_id
         assert "/mnt" not in cwd, case_id
 
 
@@ -1042,9 +1050,8 @@ def test_rclone_rule_table(case_id, argv, cwd, expected, note, mounts, policy,
 
 
 def test_rclone_cases_use_fixture_paths_only():
-    fixture_prefixes = ("/home/", "/var/", "/tmp", "/scratch", "/archive")
     for case_id, _argv, cwd, _expected, _note in RCLONE_CASES:
-        assert cwd == FAST_CWD or cwd.startswith(fixture_prefixes), case_id
+        assert cwd == FAST_CWD or _under_a_fixture_root(cwd), case_id
         assert "/mnt" not in cwd, case_id
 
 
