@@ -1756,8 +1756,10 @@ def test_rg_on_an_anonymous_inode_or_an_empty_file_walks_the_cwd(
     apart with `-s`, so an empty regular file is judged a walk as well -- a
     refusal where rg would read 0 bytes, accepted in ADR-0041. So is a
     size-0 pseudo-file such as /proc/cpuinfo, which rg reads. A non-empty
-    file is the control. The table is asked the same question with the
-    answer the reaper reads for the same fd. A 1-byte file pins the size
+    file is the control. The table is asked with the expected readability
+    (`not walks`), so it checks only that the table refuses an unreadable
+    stdin; the reaper's reading of an fd is checked in tests/test_reaper.py.
+    A 1-byte file pins the size
     test at 0 (R4.1); a directory, whose stat size is above 0 and from which
     rg walks the cwd, pins the file-type tests beside `-s` (R4.2)."""
     from conftest import shim_invocation
