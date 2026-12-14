@@ -319,14 +319,32 @@ def test_the_orphan_reason_carries_the_budget(page):
     moment its parent went: a walk 800 s old when its session closes is past
     a 900 s budget 100 s later. So the reason must not measure "that long
     after" the parent had gone, which was this page's first wording."""
-    reasons = page.split("It kills a process for one of three reasons")[1]
-    reasons = reasons.split("It never kills")[0]
+    # The renderer reflows paragraphs, so a line break may fall anywhere
+    # inside either phrase.
+    reasons = re.split(r"It\s+kills\s+a\s+process\s+for\s+one\s+of\s+three\s+reasons",
+                       page)[1]
+    reasons = re.split(r"It\s+never\s+kills", reasons)[0]
     orphan = [" ".join(item.split()) for item in reasons.split("\n- ")
               if "had gone" in item]
     assert len(orphan) == 1, reasons
     assert "longer than that, counted from its own start" in orphan[0], orphan[0]
     assert "after the process that started it had gone" not in orphan[0], orphan[0]
     assert "no time" not in reasons and "however young" not in reasons, reasons
+
+
+def test_the_page_says_sigkill_follows_only_a_survivor(page):
+    """#278: terminate() sends SIGTERM, waits the grace period, and sends
+    SIGKILL only to a process still running; the page must say so, not that
+    every kill ends in SIGKILL."""
+    flat = " ".join(page.split())
+    assert ("if the process is still running after a grace period, "
+            "`SIGKILL`") in flat, flat
+    assert "waits, then sends `SIGKILL`" not in flat, flat
+    with open(os.path.join(conftest.ROOT, "node", "reaper.py")) as f:
+        src = f.read()
+    body = src[src.index("def terminate("):]
+    body = body[:body.index("\ndef ")]
+    assert body.index('return "terminated"') < body.index("signal.SIGKILL"), body
 
 
 def test_the_page_says_an_allowed_scoped_walk_still_has_the_budget(page):
