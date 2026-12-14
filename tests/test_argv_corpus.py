@@ -185,7 +185,7 @@ def test_generated_argv_is_judged_by_the_table(corpus_argv, cwd, mounts, policy,
     """The table half: every generated argv gets a verdict, without raising,
     and the same verdict twice. A pipe on stdin can only take a root AWAY
     (ugrep and fzf walk the cwd only at a terminal, rg only off a
-    pipe, FIFO, socket or file), so a refusal with a pipe
+    pipe, FIFO, socket or regular file with a stat size above 0), so a refusal with a pipe
     implies a refusal at a terminal, never the reverse.
 
     Every generated tool is one the table knows, or the corpus is exercising

@@ -2881,7 +2881,7 @@ def test_a_closed_stdin_is_not_a_terminal_even_with_a_readable_cwd(
 
 def test_read_proc_tells_rg_whether_stdin_is_readable(procfs, tmp_path):
     """rg searches stdin when it is a pipe or FIFO, a socket or a regular
-    file (ADR-0041). The same stat that answers `stdin_tty` answers this. A
+    file with a stat size above 0 (ADR-0041). The same stat that answers `stdin_tty` answers this. A
     CLOSED fd 0 is a known answer here, not an unknown one: rg with no stdin
     walks the cwd, so it reads False."""
     fifo = str(tmp_path / "fifo")

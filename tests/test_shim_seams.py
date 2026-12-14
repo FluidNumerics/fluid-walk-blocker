@@ -513,7 +513,8 @@ def test_rg_patterns_from_stdin_glued_with_equals_in_a_cluster_walk(shim_env):
 def test_a_seam_shadow_audits_rg_pat_only_when_stdin_is_not_readable(
         kind, seam, shim_env, tmp_path):
     """`rg PAT` walks the cwd when stdin is /dev/null and searches stdin when
-    it is a pipe, a regular file or a socket (ADR-0041). Each seam's shadow
+    it is a pipe, a regular file with a stat size above 0 or a socket
+    (ADR-0041). Each seam's shadow
     judgement must make the same call: audit the suppressed walk on
     /dev/null, and record nothing on a readable stdin."""
     audit = tmp_path / "audit.jsonl"
