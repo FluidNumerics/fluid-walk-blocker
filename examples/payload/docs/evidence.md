@@ -61,7 +61,7 @@ the ADR it bears on.
 | 0023 A record states what holds now, and narrowed wording moves below it | n/a: structural |
 | 0024 A refusal is legible to a caller that reads neither stderr nor a pipeline's exit code | n/a: structural |
 | 0025 The audit trail is readable by a site-named group, and a listed service group may hold a spool ancestor | The spool ancestors' owner, group and mode before and after the package upgrade that changed them, and the membership of the group it left holding write |
-| 0026 A site may grant the spool group read on the whole journal, and the deployer proves the grant landed | journald's storage and split mode, the journal directories' and files' ACLs by class of entry, how many journal files the reader could open, and a root pull of the same window showing the refusals that reader could not see |
+| 0026 A site may grant the spool group read on the whole journal, and the deployer proves the grant landed (narrowed by 0044: the grant is withdrawn) | journald's storage and split mode, the journal directories' and files' ACLs by class of entry, how many journal files the reader could open, and a root pull of the same window showing the refusals that reader could not see |
 | 0027 The uninstall refuses an install that was not built from its own configuration (narrowed by 0029: the payload is checked against its own lock) | n/a: structural |
 | 0028 An orphaned traversal is a finding only past the traversal budget (narrowed by 0034: `--kill` is the whole action) | The trail row naming a reparented known-tool walk shortly after it started, and the same process's age at a later firing |
 | 0029 The dry run and the install check the payload against its own record | n/a: structural |
@@ -79,6 +79,7 @@ the ADR it bears on.
 | 0041 rg searching with no path walks the cwd unless stdin is a pipe, a file or a socket | n/a: measurements on the tool (rg with no path on each kind of stdin); no site evidence |
 | 0042 rclone is judged on its local operands, by the hook and the reaper only | the process shape that motivated it: a list-driven rclone check hung on a remote far past the traversal budget under an orphaned shell; the grammar is measured on the tool (rclone 1.75.2) |
 | 0043 ncdu and dust are judged as du-shaped walks | the process shape that motivated it: ncdu runs over large trees on an expensive mount, unkillable as `opaque_traversal`; the grammar is measured on the tools (ncdu 1.24.1, dust 1.2.6) |
+| 0044 Layer 1's records are copied into the spool by a unit of their own, and the whole-journal grant is withdrawn | journald's split mode and rotation limits as configured, and the oldest entry the journal held against the current time, read on more than one date |
 
 ## What this file is not
 
