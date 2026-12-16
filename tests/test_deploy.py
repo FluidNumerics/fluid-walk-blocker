@@ -3377,6 +3377,8 @@ def test_a_refused_uninstall_helper_gives_the_journal_revoke_commands(
     os.makedirs(args.tmpfiles_dir)
     with open(_dropin(args), "w") as fh:
         fh.write(_old_dropin(31337))
+    monkeypatch.setattr(deploy, "JOURNAL_ROOTS",
+                        (str(tmp_path / "j1"), str(tmp_path / "j2")))
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
 
