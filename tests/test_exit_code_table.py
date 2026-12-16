@@ -175,7 +175,9 @@ def _codes_in_table():
 def test_the_source_scan_finds_the_codes_we_know_are_there():
     codes, passthrough = codes_by_function()
     every = set().union(*codes.values())
-    assert {0, 3, 4, 6, 10} <= every
+    assert {0, 3, 4, 6, 9} <= every
+    # ADR-0044 retired 10: the journal grant it reported is withdrawn.
+    assert 10 not in every
     assert {"run", "system_execute"} <= passthrough
 
 
@@ -204,7 +206,8 @@ CARRIED = {
         "validate_root_write_paths",  # through preflight
         "write_unknown_refusal",      # through preflight
         "stage_payload",    # raises SystemExit(6)
-        "journal_step",     # its 10 is returned as `rc`
+        "journal_step",     # returned as `rc`; a revoke's failure is a
+                            # command's own status (ADR-0044)
         "_units_are_down",  # its 7, which the entry point returns as 7
     },
     "system_preview": {
@@ -368,8 +371,8 @@ def test_the_codes_kept_off_the_uninstall_dry_run_are_behind_its_guard():
      "| 6 | `--system`, `--system --dry-run`, `--uninstall` |"),
     ("| 6 | `--system`, `--system --dry-run`, ",
      "| 6 | `--system --dry-run`, "),
-    ("| 10 | `--system` |", "| 10 | `--system --dry-run` |"),
-], ids=["6-without-uninstall-dry-run", "6-without-system", "10-as-dry-run"])
+    ("| 9 | `--system` |", "| 9 | `--system --dry-run` |"),
+], ids=["6-without-uninstall-dry-run", "6-without-system", "9-as-dry-run"])
 def test_the_edits_issue_146_found_unpinned_now_fail(edit, monkeypatch):
     """Each of these edits to the table passed before issue #146."""
     with open(OPERATING, encoding="utf-8") as fh:
@@ -434,11 +437,11 @@ def test_a_status_the_scan_cannot_name_is_a_passthrough():
 def test_a_row_the_renderer_would_not_show_is_not_a_row():
     with open(OPERATING, encoding="utf-8") as fh:
         text = fh.read()
-    ten = next(line for line in text.splitlines() if line.startswith("| 10 |"))
-    for hidden in ("<!--\n%s\n-->" % ten, "```\n%s\n```" % ten,
-                   "\nA paragraph.\n\n%s" % ten, "\n%s" % ten):
-        rows = table_rows(text.replace(ten, hidden))
-        assert not any(r[0] == "10" for r in rows), hidden
+    nine = next(line for line in text.splitlines() if line.startswith("| 9 |"))
+    for hidden in ("<!--\n%s\n-->" % nine, "```\n%s\n```" % nine,
+                   "\nA paragraph.\n\n%s" % nine, "\n%s" % nine):
+        rows = table_rows(text.replace(nine, hidden))
+        assert not any(r[0] == "9" for r in rows), hidden
 
 
 def test_a_bare_pipe_inside_a_cell_is_refused():

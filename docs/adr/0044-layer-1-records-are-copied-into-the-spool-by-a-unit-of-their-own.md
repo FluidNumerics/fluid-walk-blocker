@@ -158,6 +158,8 @@ shortest window measured. Any `gap` row in `layer1-audit.jsonl` after the
 
 - `[timer].journal_copy_on_calendar`: new, required
 - `[timer].journal_copy_timeout_s`: new
+- `[trusted_binaries].journalctl`: new; the copy runs as root, and every
+  binary a root-run artifact calls is named in that table
 - `[reaper].audit_max_bytes`: also bounds `layer1-audit.jsonl`
 - `[install].journal_readable`: withdrawn; the build refuses it
 - `[install].tmpfiles_dir`: still read, to remove a drop-in a previous

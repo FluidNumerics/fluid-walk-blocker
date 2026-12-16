@@ -370,9 +370,15 @@ def test_a_promoted_site_stamps_kill_into_deploy_and_nowhere_else(tmp_path):
     r = subprocess.run([sys.executable, str(out / "deploy.py"),
                         "--system", "--dry-run"],
                        capture_output=True, text=True, timeout=60)
-    lines = [l for l in r.stdout.splitlines() if l.startswith("ExecStart=")]
+    lines = [l for l in r.stdout.splitlines()
+             if l.startswith("ExecStart=") and "/reaper.py" in l]
     assert len(lines) == 1, r.stdout + r.stderr
     assert "/reaper.py --kill --spool " in lines[0], lines
+    # The journal copy's unit (ADR-0044) carries no reaper flag.
+    copy = [l for l in r.stdout.splitlines()
+            if l.startswith("ExecStart=") and "/journal_copy.py" in l]
+    assert len(copy) == 1, copy
+    assert "--kill" not in copy[0].split("/journal_copy.py", 1)[1], copy
 
 
 # ------------------------------------------------------------ config errors --

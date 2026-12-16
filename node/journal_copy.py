@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Copy Layer 1's journal records into the spool (ADR-0044).
+
+Stdlib-only Python 3.9 (ADR-0015), shipped verbatim in the payload and run as
+root by `walk-blocker-journal-copy.service` on a timer of its own. It shares
+no unit, ordering or dependency with `walk-blocker.service`, so a journal
+that stalls stalls this copy and never a reaper poll.
+
+Why a copy at all. Everything the shim and the relink report goes to journald
+through `logger -t walk-blocker` (ADR-0012), and journald's retention is a
+property of the node: under `SplitMode=uid` with a `SystemMaxFiles` cap, a
+busy login node can keep less than a day. A refusal or an escape-hatch
+override is an event, and an event cannot be re-asserted the way a standing
+condition is (ADR-0030), so the history Layer 1 exists to give is kept here,
+in the spool, for as long as the trail's.
+
+Each run reads every entry with `SYSLOG_IDENTIFIER=walk-blocker` after the
+cursor it saved last time and appends one row per entry to
+`<spool>/layer1-audit.jsonl`:
+
+    uid, pid   from `_UID` and `_PID`, which journald stamps from the socket.
+               The authority for who logged a record: any account can run
+               `logger -t walk-blocker` with any text, so the record's own
+               fields are the caller's claim and `uid` is not.
+    ts         from `__REALTIME_TIMESTAMP`, UTC, to the microsecond
+    cursor     from `__CURSOR`. Rows can repeat (a crash between the rows'
+               sync and the state's rename copies them again); a reader
+               dedups on this.
+    record     the shim's own JSON object, parsed from `MESSAGE`
+    message    instead of `record`, with `unparsed: true`, when `MESSAGE` is
+               not a JSON object -- logger(1) truncates a long one
+
+Two rows say what span the file covers: `copy_started` on the first run (or
+after a state file that could not be read), naming the oldest entry the
+journal still held, and `gap` when the journal's oldest entry is newer than
+the time the last run read through, so entries in between may have rotated
+away uncopied. A `gap` says records may be missing, never that any were.
+
+The file is written as the reaper writes the trail: through a checked spool
+descriptor, `O_NOFOLLOW`, only into a spool that carries its marker when run
+as root (ADR-0025), `0640` with the group from the spool's setgid bit, and
+rotated to one `.1` generation at `[reaper].audit_max_bytes`. Those rules
+are the reaper's own functions, imported, so the two writers cannot drift.
+
+The saved position is `<spool>/layer1-copy.state`, replaced by rename only
+after the rows it covers are written and synced. A run that fails saves
+nothing, so the next run starts where this one did.
+
+Exit codes:
+
+    0  copied, or nothing new
+    2  the journal could not be read, or the read timed out; nothing saved
+    4  UNRECORDED: the spool failed its check or a write into it failed;
+       nothing saved
+"""
+
+import argparse
+import json
+import os
+import select
+import subprocess
+import sys
+import time
+from stat import S_ISREG
+
+# The payload is flat: reaper.py sits beside this file, and its spool checks
+# are the ones the trail is written under.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import reaper  # noqa: E402
+
+__version__ = reaper.__version__
+
+EXIT_OK = 0
+EXIT_JOURNAL = 2
+EXIT_UNRECORDED = 4
+
+# The copy and its position, by name under the spool. deploy.py carries the
+# same literals among the files whose mode it asserts, and a test pins that
+# the two agree.
+COPY_NAME = "layer1-audit.jsonl"
+STATE_NAME = "layer1-copy.state"
+
+# What logger(1) tags Layer 1's records with: the shim's escape hatch and
+# refusals, and the relink's reports (ADR-0012).
+IDENTIFIER = "walk-blocker"
+
+
+STATE_ABSENT = "absent"
+STATE_UNREADABLE = "unreadable"
+
+
+class JournalUnreadable(Exception):
+    """journalctl could not be run, failed, timed out, or printed something
+    that is not its JSON. Nothing is saved, so the next run retries."""
+
+
+def iso_usec(usec):
+    """`__REALTIME_TIMESTAMP` (microseconds since the epoch) as ISO 8601 UTC."""
+    seconds, micros = divmod(int(usec), 1000000)
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(seconds)) + (
+        ".%06dZ" % micros)
+
+
+def now_usec():
+    return int(time.time() * 1000000)
+
+
+def _remaining(deadline):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise JournalUnreadable("the journal read timed out")
+    return left
+
+
+def oldest_entry_usec(journalctl, deadline):
+    """The `__REALTIME_TIMESTAMP` of the oldest entry the journal holds, of
+    any kind, or None when it holds none.
+
+    journalctl prints oldest first, so this reads one line and stops it:
+    a journalctl on systemd before 254 has no option that prints the oldest
+    entry alone, and `--list-boots` prints local time in a format that
+    changes between releases."""
+    cmd = [journalctl, "-q", "--no-pager", "-o", "json"]
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
+    except OSError as exc:
+        raise JournalUnreadable("%s could not be run: %s"
+                                % (journalctl, exc.strerror or exc))
+    line = b""
+    try:
+        while b"\n" not in line:
+            ready, _w, _x = select.select([proc.stdout], [], [],
+                                          _remaining(deadline))
+            if not ready:
+                raise JournalUnreadable("the journal read timed out")
+            chunk = os.read(proc.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            line += chunk
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        _out, err = proc.communicate()
+    first = line.split(b"\n", 1)[0].strip()
+    if not first:
+        if proc.returncode not in (0, None):
+            raise JournalUnreadable(
+                "%s exited %d: %s" % (journalctl, proc.returncode,
+                                      err.decode("utf-8", "replace").strip()))
+        return None
+    try:
+        return int(json.loads(first.decode("utf-8"))["__REALTIME_TIMESTAMP"])
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        raise JournalUnreadable("the oldest journal entry has no readable "
+                                "__REALTIME_TIMESTAMP")
+
+
+def read_entries(journalctl, cursor, deadline):
+    """Every walk-blocker entry after `cursor` (all of them when it is None),
+    oldest first, as parsed JSON objects."""
+    # Every field of each entry comes back; entry_row() keeps `_UID`,
+    # `_PID`, `__REALTIME_TIMESTAMP`, `__CURSOR` and `MESSAGE` and drops the
+    # rest, which includes fields a caller chose to send.
+    cmd = [journalctl, "-q", "--no-pager", "-o", "json",
+           "SYSLOG_IDENTIFIER=" + IDENTIFIER]
+    if cursor:
+        cmd.append("--after-cursor=" + cursor)
+    try:
+        done = subprocess.run(cmd, capture_output=True,
+                              timeout=_remaining(deadline))
+    except subprocess.TimeoutExpired:
+        raise JournalUnreadable("the journal read timed out")
+    except OSError as exc:
+        raise JournalUnreadable("%s could not be run: %s"
+                                % (journalctl, exc.strerror or exc))
+    if done.returncode != 0:
+        raise JournalUnreadable(
+            "%s exited %d: %s" % (journalctl, done.returncode,
+                                  done.stderr.decode("utf-8",
+                                                     "replace").strip()))
+    entries = []
+    for line in done.stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise JournalUnreadable("journalctl printed a line that is not "
+                                    "its JSON")
+        if (not isinstance(entry, dict) or "__CURSOR" not in entry
+                or "__REALTIME_TIMESTAMP" not in entry):
+            raise JournalUnreadable("journalctl printed an entry with no "
+                                    "cursor or timestamp")
+        entries.append(entry)
+    return entries
+
+
+def _single(value):
+    """One journal field's value as text. journalctl prints a field that is
+    not valid UTF-8 as an array of byte values, and a field sent more than
+    once as an array of its values."""
+    if isinstance(value, list):
+        if all(isinstance(v, int) for v in value):
+            return bytes(v & 0xFF for v in value).decode("utf-8", "replace")
+        return json.dumps(value)
+    return value
+
+
+def _number(value):
+    try:
+        return int(_single(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def entry_row(entry):
+    """The copied row for one journal entry."""
+    row = {
+        "uid": _number(entry.get("_UID")),
+        "pid": _number(entry.get("_PID")),
+        "ts": iso_usec(entry["__REALTIME_TIMESTAMP"]),
+        "cursor": entry["__CURSOR"],
+    }
+    message = _single(entry.get("MESSAGE"))
+    parsed = None
+    if isinstance(message, str):
+        try:
+            parsed = json.loads(message)
+        except ValueError:
+            parsed = None
+    if isinstance(parsed, dict):
+        row["record"] = parsed
+    else:
+        row["message"] = message if isinstance(message, str) else None
+        row["unparsed"] = True
+    return row
+
+
+def load_state(fd):
+    """(state, None) or (None, STATE_ABSENT | STATE_UNREADABLE), read
+    through the spool's descriptor without following a link."""
+    try:
+        entry = os.open(STATE_NAME, os.O_RDONLY | os.O_NOFOLLOW
+                        | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+    except FileNotFoundError:
+        return None, STATE_ABSENT
+    except OSError:
+        return None, STATE_UNREADABLE
+    try:
+        with os.fdopen(entry, "r", encoding="utf-8") as fh:
+            info = os.fstat(fh.fileno())
+            if not S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+                return None, STATE_UNREADABLE
+            state = json.load(fh)
+    except (OSError, ValueError):
+        return None, STATE_UNREADABLE
+    if (not isinstance(state, dict)
+            or not isinstance(state.get("checked_through"), int)
+            or not (state.get("cursor") is None
+                    or isinstance(state.get("cursor"), str))):
+        return None, STATE_UNREADABLE
+    return state, None
+
+
+def append_rows(fd, rows):
+    """Append `rows` to the copy through the spool's descriptor, rotating it
+    first when it has reached AUDIT_MAX_BYTES, and sync them. Raises
+    reaper.SpoolUnfit or OSError; the caller saves nothing then."""
+    if not rows:
+        return
+    try:
+        info = os.stat(COPY_NAME, dir_fd=fd, follow_symlinks=False)
+        if S_ISREG(info.st_mode) and info.st_size >= reaper.AUDIT_MAX_BYTES:
+            os.replace(COPY_NAME, COPY_NAME + ".1", src_dir_fd=fd,
+                       dst_dir_fd=fd)
+    except FileNotFoundError:
+        pass
+    entry = os.open(COPY_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                    | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                    0o640, dir_fd=fd)
+    with os.fdopen(entry, "a", encoding="utf-8") as fh:
+        info = os.fstat(fh.fileno())
+        if not S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+            raise reaper.SpoolUnfit("%s is not a regular file owned by this "
+                                    "process" % COPY_NAME)
+        # Explicit, as the trail's: a default ACL on the spool suppresses
+        # the umask, and the group comes from the spool's setgid bit.
+        os.fchmod(fh.fileno(), 0o640)
+        for row in rows:
+            fh.write(json.dumps(dict(row, version=__version__),
+                                sort_keys=True) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def save_state(fd, state):
+    """Replace the saved position: a fresh `.tmp` created O_EXCL|O_NOFOLLOW,
+    synced, renamed over the state, and the directory synced. Only ever
+    called after append_rows() has synced the rows the state covers."""
+    tmp = STATE_NAME + ".tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        entry = os.open(tmp, flags, 0o640, dir_fd=fd)
+    except FileExistsError:
+        os.unlink(tmp, dir_fd=fd)
+        entry = os.open(tmp, flags, 0o640, dir_fd=fd)
+    with os.fdopen(entry, "w", encoding="utf-8") as fh:
+        os.fchmod(fh.fileno(), 0o640)
+        json.dump(dict(state, version=__version__), fh, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, STATE_NAME, src_dir_fd=fd, dst_dir_fd=fd)
+    os.fsync(fd)
+
+
+def copy(spool, journalctl, timeout_s, out=sys.stdout, err=sys.stderr,
+         clock=now_usec):
+    """One run. Returns its exit code."""
+    deadline = time.monotonic() + timeout_s
+    try:
+        fd = reaper.open_spool(spool)
+    except reaper.SpoolUnfit as exc:
+        err.write("walk-blocker journal copy: UNRECORDED: %s. Nothing was "
+                  "copied or saved.\n" % exc)
+        return EXIT_UNRECORDED
+    try:
+        state, state_problem = load_state(fd)
+        # Before the read: an entry journald stamps after this moment is read
+        # by this run or the next, never skipped by the gap test.
+        checked_through = clock()
+        try:
+            oldest = oldest_entry_usec(journalctl, deadline)
+            entries = read_entries(journalctl, (state or {}).get("cursor"),
+                                   deadline)
+        except JournalUnreadable as exc:
+            err.write("walk-blocker journal copy: %s. Nothing was saved; the "
+                      "next run starts from the same position.\n" % exc)
+            return EXIT_JOURNAL
+        rows = []
+        if state is None:
+            rows.append({
+                "event": "copy_started",
+                "ts": iso_usec(checked_through),
+                "state": state_problem,
+                "journal_oldest": iso_usec(oldest) if oldest is not None
+                else None,
+            })
+        elif oldest is not None and oldest > state["checked_through"]:
+            rows.append({
+                "event": "gap",
+                "ts": iso_usec(checked_through),
+                "checked_through": iso_usec(state["checked_through"]),
+                "journal_oldest": iso_usec(oldest),
+            })
+        rows.extend(entry_row(entry) for entry in entries)
+        cursor = entries[-1]["__CURSOR"] if entries \
+            else (state or {}).get("cursor")
+        last_ts = int(entries[-1]["__REALTIME_TIMESTAMP"]) if entries \
+            else (state or {}).get("last_ts")
+        try:
+            append_rows(fd, rows)
+            save_state(fd, {"cursor": cursor, "last_ts": last_ts,
+                            "checked_through": checked_through})
+        except (reaper.SpoolUnfit, OSError) as exc:
+            err.write("walk-blocker journal copy: UNRECORDED: a write into "
+                      "%s failed: %s. The next run starts from the same "
+                      "position.\n" % (spool, exc))
+            return EXIT_UNRECORDED
+    finally:
+        os.close(fd)
+    gaps = sum(1 for row in rows if row.get("event") == "gap")
+    out.write("walk-blocker journal copy: %d record(s) copied%s%s\n"
+              % (len(entries),
+                 "; the copy starts here" if state is None else "",
+                 "; GAP: the journal rotated past the last run" if gaps
+                 else ""))
+    return EXIT_OK
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="journal_copy.py",
+        description="Copy walk-blocker's journal records into the spool "
+                    "(ADR-0044). Run by walk-blocker-journal-copy.service.")
+    parser.add_argument("--spool", required=True,
+                        help="the spool directory deploy.py made")
+    parser.add_argument("--journalctl", required=True,
+                        help="absolute path of journalctl")
+    parser.add_argument("--timeout", type=float, required=True,
+                        help="seconds the journal read may take")
+    parser.add_argument("--version", action="version",
+                        version="walk-blocker %s" % __version__)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    return copy(args.spool, args.journalctl, args.timeout)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

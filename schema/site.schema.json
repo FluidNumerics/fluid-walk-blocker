@@ -224,8 +224,7 @@
         },
         "journal_readable": {
           "type": "boolean",
-          "default": false,
-          "description": "Grant `spool_group` read on the systemd journal, so the people who read Layer 2's trail can also read Layer 1's records, which journald files under the refused user's own uid. This is the WHOLE journal -- every service and every user -- not only `walk-blocker`'s records: an ACL cannot filter by identifier. Off unless the site has decided that group may read all of it (ADR-0026). Turning it off revokes the grant on the next deploy."
+          "description": "Withdrawn (ADR-0044): the build refuses a `site.toml` that sets it, `true` or `false`. It granted `spool_group` read on the whole systemd journal (ADR-0026). Layer 1's records are now copied into the spool as `layer1-audit.jsonl`, which `spool_group` reads like the trail, and every deploy revokes a grant a previous payload made. Delete the line."
         },
         "tmpfiles_dir": {
           "type": "string",
@@ -234,7 +233,7 @@
             "/usr/local/lib/tmpfiles.d"
           ],
           "default": "/etc/tmpfiles.d",
-          "description": "Which tmpfiles.d directory receives the journal ACL drop-in. Only the two administrator-owned locations are permitted. Required even with `journal_readable` off, because the deploy that turns the grant off removes a drop-in a previous one wrote."
+          "description": "The tmpfiles.d directory a payload built before ADR-0044 wrote its journal ACL drop-in to. Only the two administrator-owned locations are permitted. Still read, because every deploy removes a drop-in a previous one wrote and revokes the read it granted (ADR-0044)."
         },
         "staging_parent": {
           "$ref": "#/$defs/sink_path",
@@ -405,7 +404,12 @@
         "python3": {
           "$ref": "#/$defs/sink_path",
           "default": "/usr/bin/python3",
-          "description": "The interpreter the reaper and `deploy.py` run under; stdlib-only Python 3.9 is the floor (ADR-0015)."
+          "description": "The interpreter the reaper, the journal copy and `deploy.py` run under; stdlib-only Python 3.9 is the floor (ADR-0015)."
+        },
+        "journalctl": {
+          "$ref": "#/$defs/sink_path",
+          "default": "/usr/bin/journalctl",
+          "description": "What the root-run journal copy reads Layer 1's records with (ADR-0044). Must accept `-q`, `--no-pager`, `-o json`, a `SYSLOG_IDENTIFIER=` match and `--after-cursor=`."
         },
         "bfs": {
           "$ref": "#/$defs/sink_path",
@@ -633,7 +637,7 @@
           "type": "integer",
           "minimum": 1048576,
           "default": 10485760,
-          "description": "Rotate the audit file when it exceeds this size. The floor is one mebibyte so rotation cannot be set to thrash."
+          "description": "Rotate the audit file, and Layer 1's copy `layer1-audit.jsonl` (ADR-0044), when it exceeds this size, to one `.1` generation each. The floor is one mebibyte so rotation cannot be set to thrash."
         },
         "stream_filters": {
           "type": "array",
@@ -651,9 +655,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "on_calendar"
+        "on_calendar",
+        "journal_copy_on_calendar"
       ],
-      "description": "The reaper's systemd timer (ADR-0017). This node is shared; the slot is chosen against the live schedule of the target node and never copied from an example.",
+      "description": "The reaper's systemd timer (ADR-0017), and the timer of the unit that copies Layer 1's journal records into the spool (ADR-0044). This node is shared; the slot is chosen against the live schedule of the target node and never copied from an example.",
       "properties": {
         "on_calendar": {
           "type": "string",
@@ -694,6 +699,17 @@
           "minimum": 1,
           "default": 10,
           "description": "Grace after `relink_timeout_s` before the reconcile is killed outright. The reaper's own poll runs regardless: a Layer 1 diagnosis must not stop the Layer 2 backstop."
+        },
+        "journal_copy_on_calendar": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9*,:/. -]+$",
+          "description": "The `OnCalendar=` expression of `walk-blocker-journal-copy.timer`, which copies every `walk-blocker` journal entry into `layer1-audit.jsonl` in the spool (ADR-0044). Required, with no default: it must fire at least twice within the shortest journal retention window measured on the target node, or entries rotate away between runs and the copy records a `gap`. Choose its minute and second against the live schedule as for `on_calendar`, and clear of it. Checked with `systemd-analyze calendar` at build when available."
+        },
+        "journal_copy_timeout_s": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 60,
+          "description": "Seconds the copy's journal read may take before it is abandoned with nothing saved, so the next run starts from the same position (exit 2). The unit itself is bounded by `timeout --kill-after` a little past this. The copy shares nothing with the reaper's unit, so a stalled journal never delays a poll (ADR-0044)."
         },
         "reassert_interval_s": {
           "type": "integer",

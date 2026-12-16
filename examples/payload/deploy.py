@@ -98,9 +98,15 @@ refuses with exit 6. That catches a truncated or partial copy; it is no
 control against the payload's owner, who can rewrite the files and the lock
 together (ADR-0006).
 
-Exit 10 is not a refusal: it is reported after the install, timer armed,
-when the journal grant (ADR-0026) did not land -- which only a written ACL
-can show. The dry run names the causes it can know in advance.
+There are two timers, and they share nothing. `walk-blocker.timer` runs the
+relink and the reaper. `walk-blocker-journal-copy.timer` copies Layer 1's
+journal records into the spool, at `[timer].journal_copy_on_calendar`, so a
+stalled journal stalls the copy and never a poll (ADR-0044). The install,
+the uninstall and `--verify` handle all four units.
+
+Exit 10 is retired. It reported a journal grant (ADR-0026) that did not
+land; the grant is withdrawn, and every install revokes one an earlier
+payload made (ADR-0044).
 """
 
 import argparse
@@ -142,7 +148,7 @@ __version__ = '0.4.3'  # GENERATED from VERSION
 # reads the payload's, the install reads its root-only snapshot's, and both
 # refuse unless the lock names this digest and every payload file hashes to
 # its entry (ADR-0029). It catches a bad copy, not the payload's owner.
-SITE_SHA256 = '261e2421b8543f921b416b8f4bf8ae34203681670adf8ad39dd9665a7936dd94'  # GENERATED from SITE_SHA256
+SITE_SHA256 = '2a1798c72954764f700c80ad621e5cbc8db7ac270e4b6011dfb594882e0235af'  # GENERATED from SITE_SHA256
 
 # The payload IS the directory this file is in.
 REPO = os.path.dirname(os.path.abspath(__file__))
@@ -175,21 +181,18 @@ DEFAULT_SPOOL_GROUP = 'wbaudit'  # GENERATED from site.toml:install.spool_group
 TRUSTED_GROUPS = ()  # GENERATED from site.toml:install.trusted_groups
 
 # Layer 1's records go to journald through logger(1), and with journald's
-# default SplitMode=uid they land in the REFUSED user's own journal file --
-# readable by that user, root and systemd's `adm`, and by nobody the site
-# chose. When the site turns this on, the spool group gets a read ACL on the
-# whole journal: every service and every user, since an ACL cannot filter by
-# identifier (ADR-0026). A tmpfiles.d drop-in, so the grant is re-asserted
-# at every boot as well as by this deploy.
-JOURNAL_READABLE = False  # GENERATED from site.toml:install.journal_readable
+# default SplitMode=uid they land in the REFUSED user's own journal file,
+# which a busy node may rotate away within a day. A unit of their own copies
+# them into the spool (ADR-0044), where the spool group reads them as it
+# reads the trail. A payload built before that could instead grant the spool
+# group read on the WHOLE journal through a tmpfiles.d drop-in (ADR-0026).
+# The grant is withdrawn: every install removes such a drop-in and revokes
+# the gids it records, so the directory is still compiled in.
 DEFAULT_TMPFILES_DIR = '/etc/tmpfiles.d'  # GENERATED from site.toml:install.tmpfiles_dir
 JOURNAL_DROPIN = "walk-blocker-journal.conf"
-# journald's two storage roots, persistent and volatile. Not site values:
-# they are journald's, and tmpfiles skips a rule whose path is absent.
+# journald's two storage roots, persistent and volatile, where a revoke
+# runs. Not site values: they are journald's.
 JOURNAL_ROOTS = ("/var/log/journal", "/run/log/journal")
-# What tmpfiles expands `%m` to, and so the one directory under each root the
-# drop-in grants and the deploy checks.
-MACHINE_ID_FILE = "/etc/machine-id"
 
 # Where "human" is defined. Not a site value and not an argument: it is the
 # file `useradd` and `groupadd` allocate from, so the ranges it names are the
@@ -244,6 +247,17 @@ TIMER_PERSISTENT = False  # GENERATED from site.toml:timer.persistent
 TIMEOUT_START_SEC = 240  # GENERATED from site.toml:timer.timeout_start_sec
 RELINK_TIMEOUT_S = 30  # GENERATED from site.toml:timer.relink_timeout_s
 RELINK_KILL_AFTER_S = 10  # GENERATED from site.toml:timer.relink_kill_after_s
+# The journal copy's own slot and read bound (ADR-0044). The slot is chosen
+# against the node's journal retention as well as its schedule: it must fire
+# at least twice within the shortest window measured. The bound is the
+# copy's own: journal_copy.py abandons a read that outlasts it and exits 2
+# with nothing saved. The unit's `timeout` sits past it by the two engine
+# constants below, the first for the write and sync that follow the read,
+# the second the grace before the copy is killed outright.
+JOURNAL_COPY_SLOT = '*:02,22,42:40'  # GENERATED from site.toml:timer.journal_copy_on_calendar
+JOURNAL_COPY_TIMEOUT_S = 60  # GENERATED from site.toml:timer.journal_copy_timeout_s
+JOURNAL_COPY_WRITE_S = 15
+JOURNAL_COPY_KILL_AFTER_S = 10
 
 # `[reaper].action`: the promotion decision, "report" or "kill", rendered
 # into the service's ExecStart by render_units(). Compiled, never read back
@@ -259,6 +273,7 @@ REAPER_VERBS = {"report": "report", "kill": "report and stop"}
 TRUSTED_TIMEOUT = '/usr/bin/timeout'  # GENERATED from site.toml:trusted_binaries.timeout
 TRUSTED_SH = '/bin/sh'  # GENERATED from site.toml:trusted_binaries.sh
 TRUSTED_PYTHON3 = '/usr/bin/python3'  # GENERATED from site.toml:trusted_binaries.python3
+TRUSTED_JOURNALCTL = '/usr/bin/journalctl'  # GENERATED from site.toml:trusted_binaries.journalctl
 
 # `[site]`: how the site names this node in the unit descriptions.
 DISPLAY_NAME = 'Example HPC login node'  # GENERATED from site.toml:site.display_name
@@ -297,6 +312,10 @@ INSTALL_HOOKS_UNPROVEN = 4
 UNINSTALL_PREVIEW_REFUSES = 3
 UNINSTALL_PREVIEW_LEAVES = 8
 TIMER_UNIT = "walk-blocker.timer"
+# The journal copy's pair (ADR-0044). Its own units, with no ordering or
+# dependency on the two above, so a stalled journal never delays a poll.
+COPY_SERVICE_UNIT = "walk-blocker-journal-copy.service"
+COPY_TIMER_UNIT = "walk-blocker-journal-copy.timer"
 
 # Exactly what this installs under the prefix, and therefore exactly what it
 # is entitled to chown, chmod and inspect. Anything recursive is aimed at
@@ -305,7 +324,8 @@ TIMER_UNIT = "walk-blocker.timer"
 # but the prefix may already hold files this install did not create, and a
 # recursive mode change over it would take them too.
 PAYLOAD_MARKER = ".walk-blocker-payload"
-INSTALLED_ENTRIES = ("reaper.py", "search_rules.py", "survey.py", "walk-job",
+INSTALLED_ENTRIES = ("reaper.py", "search_rules.py", "survey.py",
+                     "journal_copy.py", "walk-job",
                      "shim", "docs", "README.md", "LICENSE", "site.toml",
                      "site.lock.json", PAYLOAD_MARKER) + (
                          (AGENT_DIR,) if AGENT_HOOK_ENABLED else ())
@@ -318,6 +338,9 @@ INSTALLED_ENTRIES = ("reaper.py", "search_rules.py", "survey.py", "walk-job",
 #   reaper.py       Layer 2, run by the unit
 #   search_rules.py the rule table the reaper imports as a sibling
 #   survey.py       the out-of-band mount survey (ADR-0016)
+#   journal_copy.py Layer 1's journal records into the spool, run as root
+#                   by the copy's own unit (ADR-0044); imports reaper.py's
+#                   spool checks as a sibling
 #   walk-job        the alternative every refusal names: install.sh links it
 #                   into $PREFIX/bin, so an advertised alternative that is
 #                   not on the node is a refusal with nothing behind it
@@ -340,6 +363,7 @@ PAYLOAD_SOURCES = (
     ("reaper.py", False, "0755"),
     ("search_rules.py", False, "0644"),
     ("survey.py", False, "0644"),
+    ("journal_copy.py", False, "0644"),
     # 0755, like reaper.py: install.sh links $PREFIX/bin/walk-job at this and
     # the link is on every user's PATH, so it has to be executable BY them.
     ("walk-job", False, "0755"),
@@ -520,6 +544,90 @@ Persistent={persistent}
 [Install]
 WantedBy=timers.target
 """
+
+
+UNIT_COPY_SERVICE = """\
+[Unit]
+Description=walk-blocker on {display_name}: copy Layer 1's journal records into the spool
+Documentation=file://{prefix}/README.md
+
+[Service]
+Type=oneshot
+# Layer 1's records live in journald, which on a busy node may keep less
+# than a day of them. This copies every `walk-blocker` entry after the last
+# one it saved into {spool}/layer1-audit.jsonl, where the spool group reads
+# it as it reads the trail (ADR-0044).
+#
+# A unit of its own, with no After=, Before=, Wants= or Requires= naming
+# walk-blocker.service, and that is the point: a stalled journal stalls this
+# copy and never a reaper poll. Copying from the reaper's ExecStartPre would
+# have bounded that delay, not removed it.
+#
+# journal_copy.py bounds its own read with --timeout and exits 2 with
+# nothing saved when the read outlasts it. The `timeout --kill-after` around
+# it is the backstop for a copy that hangs anywhere else, in a write or a
+# sync.
+ExecStart={timeout} --kill-after={kill_after} {outer_timeout} {python3} {prefix}/journal_copy.py --spool {spool} --journalctl {journalctl} --timeout {read_timeout}
+# THREE exit codes of the copy's own, and two of them fail the unit:
+#
+#   0  copied, or nothing new
+#   2  the journal could not be read, or the read timed out. Nothing saved:
+#      the next run starts from the same position, or records a `gap` row
+#      if the journal rotated past it first.
+#   4  UNRECORDED: the spool failed its check, or a write into it failed.
+#      Nothing saved.
+#
+# `timeout` adds its own: 124 when it sent TERM, 137 when it killed.
+SuccessExitStatus=0
+TimeoutStartSec={timeout_start}
+"""
+
+UNIT_COPY_TIMER = """\
+[Unit]
+Description=walk-blocker journal copy on {display_name}
+
+[Timer]
+# Chosen at the site against the node's journal retention and its live
+# schedule: at least twice within the shortest retention window measured,
+# and never in the reaper's slot (ADR-0044). A `gap` row in the copy says
+# this fires too seldom for the node.
+OnCalendar={slot}
+RandomizedDelaySec={randomized_delay}
+AccuracySec={accuracy}
+Persistent={persistent}
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def render_copy_units(prefix, spool):
+    """(service text, timer text) for the journal copy (ADR-0044), from the
+    compiled constants. ONE function for the preview, the install and
+    --verify, as render_units() is for the reaper's pair."""
+    read_timeout = JOURNAL_COPY_TIMEOUT_S
+    outer = read_timeout + JOURNAL_COPY_WRITE_S
+    service = UNIT_COPY_SERVICE.format(
+        display_name=DISPLAY_NAME, prefix=prefix, spool=spool,
+        timeout=TRUSTED_TIMEOUT, kill_after=JOURNAL_COPY_KILL_AFTER_S,
+        outer_timeout=outer, python3=TRUSTED_PYTHON3,
+        journalctl=TRUSTED_JOURNALCTL, read_timeout=read_timeout,
+        timeout_start=outer + JOURNAL_COPY_KILL_AFTER_S + 5)
+    timer = UNIT_COPY_TIMER.format(
+        display_name=DISPLAY_NAME, slot=JOURNAL_COPY_SLOT,
+        randomized_delay=TIMER_RANDOMIZED_DELAY_SEC, accuracy=TIMER_ACCURACY_SEC,
+        persistent="true" if TIMER_PERSISTENT else "false")
+    return service, timer
+
+
+def all_units(prefix, spool):
+    """[(unit name, text)] for all four units, the reaper's pair first. The
+    install writes them, the uninstall removes them and --verify compares
+    them, from this one list."""
+    service, timer = render_units(prefix, spool)
+    copy_service, copy_timer = render_copy_units(prefix, spool)
+    return [(SERVICE_UNIT, service), (TIMER_UNIT, timer),
+            (COPY_SERVICE_UNIT, copy_service), (COPY_TIMER_UNIT, copy_timer)]
 
 
 def render_units(prefix, spool):
@@ -852,7 +960,8 @@ def system_preview(args, env=None):
                   % (shlex.quote(path), have_gid, mode,
                      gid if gid is not None else "<unresolved>", want))
         print()
-    print("# And the root-run reaper, as a system timer under %s. The two" % args.unit_dir)
+    print("# And the root-run reaper and the journal copy, as two system timers")
+    print("# under %s. The four" % args.unit_dir)
     if REAPER_ACTION not in REAPER_FLAGS:
         # Only a payload edited past the schema reaches this: the stamped
         # action is not one this build maps, so there is no honest unit to
@@ -866,42 +975,21 @@ def system_preview(args, env=None):
         print("# build: the payload check below refuses it, unless its lock was")
         print("# rewritten with it, the case ADR-0029 does not claim to catch.")
     else:
-        print("# units below are rendered from the same constants the install writes:")
-        service, timer = render_units(prefix, spool)
-        for name, text in ((SERVICE_UNIT, service), (TIMER_UNIT, timer)):
+        print("# units below are rendered from the same constants the install writes.")
+        print("# The copy's pair shares no ordering or dependency with the reaper's,")
+        print("# so a stalled journal never delays a poll (ADR-0044):")
+        for name, text in all_units(prefix, spool):
             print("# --- %s ---" % os.path.join(args.unit_dir, name))
             print(text.rstrip("\n"))
     print()
     dropin = os.path.join(canonical_prefix(args.tmpfiles_dir), JOURNAL_DROPIN)
-    if JOURNAL_READABLE:
-        print("# The %s group is granted read on the WHOLE journal -- every"
-              % DEFAULT_SPOOL_GROUP)
-        print("# service and every user, not only walk-blocker's records -- by")
-        print("# this drop-in, applied now and at every boot (ADR-0026). The")
-        print("# install then checks every journal file in this machine's")
-        print("# journal directory carries the grant:")
-        print("# --- %s ---" % dropin)
-        print(render_journal_dropin(gid).rstrip("\n") if gid is not None
-              else "# (not rendered: %s does not resolve)" % DEFAULT_SPOOL_GROUP)
-        # Exit 10 is a report after the install, not a refusal, so it does
-        # not stop the preview -- but where it is already certain, say so.
-        certain = journal_certain_failure()
-        if certain:
-            print("# As things stand the install WILL exit 10: %s (ADR-0026)."
-                  % certain)
-            print("# Layer 2 is still installed; the group just cannot read.")
-        else:
-            _id, _m, dirs = journal_machine_dirs()
-            if dirs and not any(d == JOURNAL_PRESENT for _r, _s, d in dirs) \
-                    and any(d == JOURNAL_UNCHECKED for _r, _s, d in dirs):
-                print("# Whether this machine's journal directory exists could "
-                      "not be checked")
-                print("# as this user; the install's gap check will say.")
-    else:
-        print("# The journal is NOT granted to %s ([install].journal_readable"
-              % DEFAULT_SPOOL_GROUP)
-        print("# is off). A drop-in an earlier deploy left at %s" % dropin)
-        print("# is removed, and the gids it names are revoked (ADR-0026).")
+    print("# Layer 1's records are copied into %s"
+          % os.path.join(spool, LAYER1_COPY_NAME))
+    print("# by the copy's unit, so the %s group reads them there and is"
+          % DEFAULT_SPOOL_GROUP)
+    print("# granted nothing on the journal (ADR-0044). A drop-in an earlier")
+    print("# deploy left at %s is removed, and the gids it" % dropin)
+    print("# names are revoked under each journal root (ADR-0026).")
     print()
     agent_dropin = canonical_prefix(args.managed_settings)
     if AGENT_HOOK_ENABLED:
@@ -1465,6 +1553,12 @@ LINKED_NAME = "linked-names.state"
 # same literal as FIRST_HOOK_NAME, and a test pins that they agree.
 FIRST_HOOK_NAME = "first-hook.state"
 
+# The journal copy and its saved position (ADR-0044). journal_copy.py
+# carries the same literals as COPY_NAME and STATE_NAME, and a test pins
+# that they agree.
+LAYER1_COPY_NAME = "layer1-audit.jsonl"
+LAYER1_COPY_STATE_NAME = "layer1-copy.state"
+
 INSTALLER_OWNED_SPOOL_NAMES = (
     SPOOL_MARKER,                   # the spool's identity, above
     "reaper-state.json",            # Layer 2's latch
@@ -1477,6 +1571,10 @@ INSTALLER_OWNED_SPOOL_NAMES = (
     LINKED_NAME + ".new",           # ...and its write-and-rename
     FIRST_HOOK_NAME,                # the injection marker (ADR-0035)
     FIRST_HOOK_NAME + ".new",       # ...and its write-and-rename
+    LAYER1_COPY_NAME,               # Layer 1's copy (ADR-0044)
+    LAYER1_COPY_NAME + ".1",        # ...and its one rotation
+    LAYER1_COPY_STATE_NAME,         # ...its saved position
+    LAYER1_COPY_STATE_NAME + ".tmp",  # ...and that position's write-and-rename
 )
 
 
@@ -2319,11 +2417,11 @@ def preflight(args, privileged, out=None):
         return 6, checks
     checks.append(Check("paths", None, CHECK_OK))
 
-    # 1b. The journal drop-in's leaf (ADR-0026), whether or not the grant is
-    #     on: a deploy reads it for the gids an earlier one granted, then
-    #     rewrites or removes it, so a link there aims root's write at its
-    #     target, and a file someone else owns chooses which gids get
-    #     revoked. The same leaf checks as a hook file.
+    # 1b. The journal drop-in's leaf (ADR-0026). The grant is withdrawn
+    #     (ADR-0044), but a deploy reads a drop-in an earlier one wrote for
+    #     the gids it granted, then removes it, so a link there aims root's
+    #     removal at its target, and a file someone else owns chooses which
+    #     gids get revoked. The same leaf checks as a hook file.
     if "tmpfiles_dir" in inspectable:
         dropin = journal_dropin_path(args)
         bad = dropin_blocker(dropin, out=out)
@@ -3107,7 +3205,8 @@ def agent_step(args, env=None):
 
 
 # --------------------------------------------------------------------------
-# the journal grant (ADR-0026)
+# the withdrawn journal grant (ADR-0026, ADR-0044), and the ACL reader the
+# spool's report uses
 # --------------------------------------------------------------------------
 
 # The on-disk POSIX ACL layout (linux/posix_acl_xattr.h): a u32 version, then
@@ -3128,35 +3227,6 @@ _DROPIN_GID = re.compile(r"group:([0-9]+):")
 
 def journal_dropin_path(args):
     return os.path.join(canonical_prefix(args.tmpfiles_dir), JOURNAL_DROPIN)
-
-
-def render_journal_dropin(gid):
-    """The drop-in granting `gid` read on the journal. ONE function for the
-    preview and the install, like render_units().
-
-    The gid, never the name. tmpfiles resolves a name through NSS, and
-    systemd-tmpfiles-setup runs at boot before a directory service may be
-    up; a line it cannot parse it skips with a warning and still exits 0.
-
-    A glob for the files, not `A+` over the directory. `A` applies one ACL
-    to directories and files alike, so a file would get `r-x`; on a file
-    with no mask entry yet, tmpfiles computes one from the entries, and
-    execute becomes effective for every named entry on it. tmpfiles also
-    rejects `X`. The glob grants `r--`, so a computed mask is `r--` too, and
-    an existing mask is left as it was.
-    """
-    lines = [
-        "# walk-blocker: the spool group reads the journal (ADR-0026).",
-        "# Written by deploy.py. Removed by it, with the grant revoked, when",
-        "# [install].journal_readable is turned off or on --uninstall.",
-    ]
-    for root in JOURNAL_ROOTS:
-        lines += [
-            "a+ %s - - - - d:group:%d:r-x,group:%d:r-x" % (root, gid, gid),
-            "a+ %s/%%m - - - - d:group:%d:r-x,group:%d:r-x" % (root, gid, gid),
-            "a+ %s/%%m/*.journal* - - - - group:%d:r--" % (root, gid),
-        ]
-    return "\n".join(lines) + "\n"
 
 
 def dropin_blocker(path, out=None, what="the journal drop-in"):
@@ -3214,45 +3284,6 @@ def _acl_entries(path, name):
         if tag == _ACL_MASK:
             mask = bits
     return entries, mask
-
-
-def _acl_perm(path, name, gid):
-    """(`gid`'s named-group perm, mask perm or None) from one ACL xattr, or
-    None when the path carries no such entry."""
-    got = _acl_entries(path, name)
-    if got is None:
-        return None
-    entries, mask = got
-    perm = None
-    for tag, bits, ident in entries:
-        if tag == _ACL_GROUP and ident == gid:
-            perm = bits
-    return None if perm is None else (perm, mask)
-
-
-def _grant_gap(path, name, gid, want):
-    try:
-        got = _acl_perm(path, name, gid)
-    except FileNotFoundError:
-        # journald rotated or vacuumed it since the listing. A file that no
-        # longer exists hides nothing from the group.
-        return None
-    except AclUnreadable:
-        # A grant this cannot read is not one it may report as held.
-        return "the %s ACL could not be parsed" % name.rsplit(".", 1)[-1]
-    if got is None:
-        return "no %s entry for gid %d" % (name.rsplit(".", 1)[-1], gid)
-    perm, mask = got
-    effective = perm if mask is None or name == _ACL_DEFAULT else perm & mask
-    if effective & want != want:
-        return "gid %d has %s, effective %s" % (
-            gid, _rwx(perm), _rwx(effective))
-    return None
-
-
-def _rwx(bits):
-    return "".join(c if bits & b else "-"
-                   for c, b in (("r", 4), ("w", 2), ("x", 1)))
 
 
 # --------------------------------------------------------------------------
@@ -3461,115 +3492,6 @@ def spool_read_grant_lines(spool, spool_gid):
     return lines
 
 
-JOURNAL_PRESENT = "present"
-JOURNAL_ABSENT = "absent"
-JOURNAL_UNCHECKED = "unchecked"
-
-
-def _dir_state(path):
-    """present, absent, or unchecked -- a stat this process may not make is
-    not evidence either way, the same third answer preflight() gives."""
-    try:
-        info = os.lstat(path)
-    except PermissionError:
-        return JOURNAL_UNCHECKED
-    except OSError:
-        return JOURNAL_ABSENT
-    return JOURNAL_PRESENT if stat.S_ISDIR(info.st_mode) else JOURNAL_ABSENT
-
-
-def journal_machine_dirs(roots=None):
-    """(machine id state, machine id or None, [(root, root state, machine
-    directory state)]). ONE function for the gap check and the dry run, so
-    the dry run's "will exit 10" and the install's exit 10 cannot disagree
-    about which directories exist."""
-    roots = JOURNAL_ROOTS if roots is None else roots
-    try:
-        with open(MACHINE_ID_FILE, encoding="ascii", errors="replace") as fh:
-            machine = fh.read().strip() or None
-        id_state = JOURNAL_PRESENT if machine else JOURNAL_ABSENT
-    except PermissionError:
-        machine, id_state = None, JOURNAL_UNCHECKED
-    except OSError:
-        machine, id_state = None, JOURNAL_ABSENT
-    dirs = []
-    if machine is not None:
-        for root in roots:
-            root_state = _dir_state(root)
-            dirs.append((root, root_state,
-                         _dir_state(os.path.join(root, machine))
-                         if root_state == JOURNAL_PRESENT else root_state))
-    return id_state, machine, dirs
-
-
-def journal_certain_failure(roots=None):
-    """Why the install WILL exit 10, knowable before anything is written, or
-    None. Only from answers this process could make: an unchecked stat is
-    never turned into a prediction."""
-    id_state, machine, dirs = journal_machine_dirs(roots)
-    if id_state == JOURNAL_ABSENT:
-        return "%s is missing or empty, so there is no %%m directory" % (
-            MACHINE_ID_FILE)
-    if id_state == JOURNAL_PRESENT and dirs and all(
-            d == JOURNAL_ABSENT for _r, _s, d in dirs):
-        return "no journal directory for this machine exists under %s" % (
-            ", ".join(r for r, _s, _d in dirs))
-    return None
-
-
-def journal_grant_gaps(gid, roots=None):
-    """[(path, why)] for each journal root, this machine's journal directory
-    under it, and every journal file in that directory, that does NOT let
-    `gid` read it. Empty means the grant held everywhere it was looked for.
-
-    Why this is checked rather than trusted: systemd-tmpfiles exits 0 over a
-    line it skipped, so its status says nothing about whether the ACL
-    landed. And no journal directory for this machine is a gap, not a pass --
-    there is nothing the group can read.
-
-    This machine's directory only, which is what the drop-in's `%m` grants
-    and where this node's journald writes. A `remote/` from journal-remote,
-    or a directory an image was cloned with, is neither granted nor where
-    Layer 1's records land; checking it would fail every deploy.
-    """
-    roots = JOURNAL_ROOTS if roots is None else roots
-    _id_state, machine, dirs = journal_machine_dirs(roots)
-    if machine is None:
-        return [(MACHINE_ID_FILE, "unreadable, so there is no %m directory "
-                                  "to check")]
-    gaps, seen = [], 0
-    for root, root_state, dir_state in dirs:
-        if root_state != JOURNAL_PRESENT:
-            continue
-        for name in (_ACL_ACCESS, _ACL_DEFAULT):
-            why = _grant_gap(root, name, gid, _ACL_READ | _ACL_EXECUTE)
-            if why:
-                gaps.append((root, why))
-        directory = os.path.join(root, machine)
-        if dir_state != JOURNAL_PRESENT:
-            continue
-        try:
-            entries = sorted(os.scandir(directory), key=lambda e: e.name)
-        except FileNotFoundError:
-            continue
-        seen += 1
-        for name in (_ACL_ACCESS, _ACL_DEFAULT):
-            why = _grant_gap(directory, name, gid, _ACL_READ | _ACL_EXECUTE)
-            if why:
-                gaps.append((directory, why))
-        for entry in entries:
-            if (".journal" not in entry.name
-                    or not entry.is_file(follow_symlinks=False)):
-                continue
-            why = _grant_gap(entry.path, _ACL_ACCESS, gid, _ACL_READ)
-            if why:
-                gaps.append((entry.path, why))
-    if not seen:
-        gaps.append((", ".join(os.path.join(r, machine) for r in roots),
-                     "no journal directory for this machine exists"))
-    return gaps
-
-
 def journal_revoke_command(gids, root):
     """setfacl, physical walk: a link under the journal is not followed out
     of it by a root-run recursive change."""
@@ -3578,61 +3500,31 @@ def journal_revoke_command(gids, root):
 
 
 def journal_step(args, env=None):
-    """Grant, or revoke, the spool group's read on the journal. Returns 0,
-    or 10 with the reason written when the grant did not land.
+    """Take back the journal grant a payload built before ADR-0044 made.
+    Returns 0; a failed command ends the run through run()'s SystemExit.
 
-    Runs whether or not the grant is on. Every run revokes the gids recorded
-    IN the drop-in an earlier deploy wrote that this one no longer grants, so
-    a changed spool group's old gid is revoked rather than left holding the
-    journal, with the grant on as well as off. With it off that is every
-    recorded gid, and the drop-in is removed too.
+    Runs on every install. The drop-in records which gids it granted, so
+    those are what get revoked, whatever today's spool group is: a node that
+    had the grant loses it at the upgrade (ADR-0044). With no drop-in there
+    is nothing to take back and nothing runs. A hand-set ACL on the journal
+    is neither checked nor removed (ADR-0026).
     """
     dropin = journal_dropin_path(args)
-    previous = dropin_gids(dropin)
-    want = {args.spool_gid} if JOURNAL_READABLE else set()
-    stale = previous - want
-    if JOURNAL_READABLE:
-        if args.dry_run:
-            print("would write: %s" % dropin)
-        else:
-            created = not os.path.isdir(args.tmpfiles_dir)
-            previous_umask = os.umask(0o022)
-            try:
-                os.makedirs(args.tmpfiles_dir, exist_ok=True)
-            finally:
-                os.umask(previous_umask)
-            if created:
-                os.chmod(args.tmpfiles_dir, 0o755)
-            write_unit(dropin, render_journal_dropin(args.spool_gid))
-        run(["systemd-tmpfiles", "--create", dropin],
-            dry_run=args.dry_run, env=env)
-    elif previous:
-        run(["rm", "-f", dropin], dry_run=args.dry_run, env=env)
-    for root in JOURNAL_ROOTS:
-        if stale and os.path.isdir(root) and not os.path.islink(root):
-            run(journal_revoke_command(stale, root),
-                dry_run=args.dry_run, env=env)
-    if not JOURNAL_READABLE or args.dry_run:
+    granted = dropin_gids(dropin)
+    if not granted:
         return 0
-    gaps = journal_grant_gaps(args.spool_gid)
-    if gaps:
-        sys.stderr.write(
-            "deploy.py: installed, but the journal grant did not land for "
-            "%s (gid %d):\n" % (DEFAULT_SPOOL_GROUP, args.spool_gid))
-        for path, why in gaps[:10]:
-            sys.stderr.write("  %s: %s\n" % (path, why))
-        if len(gaps) > 10:
-            sys.stderr.write("  ... and %d more\n" % (len(gaps) - 10))
-        sys.stderr.write(
-            "  Layer 2 is installed and reporting. Layer 1's journal records\n"
-            "  stay unreadable to the group until this is fixed, and the\n"
-            "  firing report will keep saying so. See ADR-0026.\n")
-        return 10
+    run(["rm", "-f", dropin], dry_run=args.dry_run, env=env)
+    for root in JOURNAL_ROOTS:
+        if os.path.isdir(root) and not os.path.islink(root):
+            run(journal_revoke_command(granted, root),
+                dry_run=args.dry_run, env=env)
     return 0
 
 
 def _units_are_down(env):
-    """0, or 7 with the reason written, when either unit may still fire.
+    """0, or 7 with the reason written, when any unit may still fire: the
+    reaper's pair, or the journal copy's, which runs journal_copy.py out of
+    the same prefix as root (ADR-0044).
 
     Both `systemctl disable --now` and `stop` run with check=False because a
     first install has nothing to stop, so their status cannot distinguish
@@ -3653,7 +3545,7 @@ def _units_are_down(env):
     first regardless: a broken bus connection ALSO produces empty stdout,
     and that is not the same fact as "no unit file".
     """
-    for unit in (TIMER_UNIT, SERVICE_UNIT):
+    for unit in (TIMER_UNIT, SERVICE_UNIT, COPY_TIMER_UNIT, COPY_SERVICE_UNIT):
         probe = run(["systemctl", "is-active", unit], check=False, env=env)
         state = (probe.stdout or "").strip()
         if state in ("inactive", "failed", "unknown", "not-found"):
@@ -3663,22 +3555,25 @@ def _units_are_down(env):
             "refusing to touch the payload underneath it.\n"
             % (unit, state or "<nothing>"))
         sys.stderr.write(
-            "  Stop and disable it by hand and re-run. Its ExecStartPre runs\n"
-            "  shim/install.sh as root, over whatever is on disk.\n")
+            "  Stop and disable it by hand and re-run. It runs code from\n"
+            "  the prefix as root, over whatever is on disk.\n")
         return 7
-    enabled = run(["systemctl", "show", TIMER_UNIT,
-                   "--property=UnitFileState", "--value"],
-                  check=False, env=env)
-    state = (enabled.stdout or "").strip()
-    if enabled.returncode != 0 or state not in ("", "disabled", "static", "masked"):
-        sys.stderr.write(
-            "deploy.py: %s is stopped but still %s; refusing to touch the "
-            "payload it is armed to run.\n"
-            % (TIMER_UNIT, state or "in an undetermined enablement state"))
-        sys.stderr.write(
-            "  `systemctl disable --now %s` by hand and re-run. A\n"
-            "  stopped-but-enabled timer restarts at the next boot.\n" % TIMER_UNIT)
-        return 7
+    for timer in (TIMER_UNIT, COPY_TIMER_UNIT):
+        enabled = run(["systemctl", "show", timer,
+                       "--property=UnitFileState", "--value"],
+                      check=False, env=env)
+        state = (enabled.stdout or "").strip()
+        if enabled.returncode != 0 or state not in ("", "disabled", "static",
+                                                    "masked"):
+            sys.stderr.write(
+                "deploy.py: %s is stopped but still %s; refusing to touch "
+                "the payload it is armed to run.\n"
+                % (timer, state or "in an undetermined enablement state"))
+            sys.stderr.write(
+                "  `systemctl disable --now %s` by hand and re-run. A\n"
+                "  stopped-but-enabled timer restarts at the next boot.\n"
+                % timer)
+            return 7
     return 0
 
 
@@ -3776,6 +3671,12 @@ def system_execute(args, env=None):
     run(["systemctl", "disable", "--now", TIMER_UNIT],
         check=False, dry_run=args.dry_run, env=env)
     run(["systemctl", "stop", SERVICE_UNIT],
+        check=False, dry_run=args.dry_run, env=env)
+    # The journal copy's pair too: its service runs journal_copy.py out of
+    # the prefix as root, and the copy below replaces it (ADR-0044).
+    run(["systemctl", "disable", "--now", COPY_TIMER_UNIT],
+        check=False, dry_run=args.dry_run, env=env)
+    run(["systemctl", "stop", COPY_SERVICE_UNIT],
         check=False, dry_run=args.dry_run, env=env)
     if not args.dry_run and _units_are_down(env) != 0:
         return 7
@@ -3977,12 +3878,10 @@ def system_execute(args, env=None):
                     "  Run `python3 deploy.py --uninstall` to reverse them.\n")
             return 9
 
-    service, timer = render_units(args.prefix, spool)
-    service_path = os.path.join(args.unit_dir, SERVICE_UNIT)
-    timer_path = os.path.join(args.unit_dir, TIMER_UNIT)
+    units = all_units(args.prefix, spool)
     if args.dry_run:
-        print("would write: %s" % service_path)
-        print("would write: %s" % timer_path)
+        for name, _text in units:
+            print("would write: %s" % os.path.join(args.unit_dir, name))
     else:
         # os.makedirs applies the caller's umask to EVERY component it
         # creates, and the chmod covers only the leaf; both are needed.
@@ -3998,8 +3897,8 @@ def system_execute(args, env=None):
             os.umask(previous_umask)
         if created:
             os.chmod(args.unit_dir, 0o755)
-        write_unit(service_path, service)
-        write_unit(timer_path, timer)
+        for name, text in units:
+            write_unit(os.path.join(args.unit_dir, name), text)
 
     try:
         run(["systemctl", "daemon-reload"], dry_run=args.dry_run, env=env)
@@ -4064,29 +3963,48 @@ def system_execute(args, env=None):
             "  The timer is armed and Layer 2 is running. Fix the cause, then\n"
             "  re-run this install.\n")
 
-    # Last, after the timer is armed: the grant is about who can READ
-    # Layer 1's records, and a failure in it must not cost the node Layer 2.
+    # The journal copy's timer, after the reaper's is armed and on its own:
+    # the copy is about how long Layer 1's records last, and a failure in
+    # arming it must not cost the node Layer 2 (ADR-0044). Its unit files
+    # were written with the reaper's and loaded by the same daemon-reload.
+    copy_rc = 0
+    try:
+        run(["systemctl", "enable", "--now", COPY_TIMER_UNIT],
+            dry_run=args.dry_run, env=env)
+    except SystemExit as exc:
+        # run() has already written the failed command and its stderr.
+        copy_rc = exc.code if isinstance(exc.code, int) and exc.code else 1
+        sys.stderr.write(
+            "deploy.py: %s is not known to be armed (above). The\n"
+            "  reaper's timer is armed and Layer 2 is running; Layer 1's\n"
+            "  records are not being copied into the spool, so they last only\n"
+            "  as long as the journal keeps them. Fix the cause, then re-run\n"
+            "  this install.\n" % COPY_TIMER_UNIT)
+
+    # Last, after the timers are armed: take back a journal grant an
+    # earlier payload made (ADR-0044). A failure in it must not cost the
+    # node Layer 2, and run() reports it.
     try:
         rc = journal_step(args, env=env)
     except SystemExit:
         # run() has already written the failed command and its stderr, so
-        # the journal's failure is reported; under an unproven hook or a
-        # failed agent step it does not get the exit status as well (worst
-        # case wins, below).
-        if not hooks_unproven and not agent_rc:
+        # the revoke's failure is reported; under an earlier failure it does
+        # not get the exit status as well (worst case wins, below).
+        if not hooks_unproven and not agent_rc and not copy_rc:
             raise
         rc = 0
     # Worst case wins. When more than one step fails, the exit status is the
     # most severe and the rest are reported on stderr only: a hook-proof
     # failure (4) outranks the agent hook's step (its command's status, or
-    # 1), which outranks a journal step that did not land (10, or a
-    # command's own status), whose explanation journal_step() has written
-    # above. Swapping these returns would let a later step hide an earlier
-    # Layer 1 failure.
+    # 1), which outranks the copy's timer (its command's status, or 1),
+    # which outranks the revoke (its command's status). Swapping these
+    # returns would let a later step hide an earlier Layer 1 failure.
     if hooks_unproven:
         return INSTALL_HOOKS_UNPROVEN
     if agent_rc:
         return agent_rc
+    if copy_rc:
+        return copy_rc
     if rc != 0:
         return rc
 
@@ -4105,19 +4023,15 @@ def system_execute(args, env=None):
         print("      # and, through named ACL entries this install leaves alone:")
         for line in grant_lines:
             print("      #   %s" % line)
-    print("  journalctl -t walk-blocker -o json")
-    print("      # Layer 1: escape-hatch overrides, and the reconcile's own")
-    print("      # reports. An ordinary user cannot write %s,"
-          % audit_path(spool))
-    print("      # so these are NOT in it -- reading only the file would show")
-    print("      # that column as a flat zero.")
-    if JOURNAL_READABLE:
-        print("      # Readable by the %s group through a journal ACL"
-              % DEFAULT_SPOOL_GROUP)
-        print("      # (ADR-0026) -- the whole journal, not just these records.")
-    else:
-        print("      # Most of them are in the refused user's own journal file,")
-        print("      # which only root and adm read here (ADR-0026).")
+    print("  tail %s" % os.path.join(spool, LAYER1_COPY_NAME))
+    print("      # Layer 1: refusals, escape-hatch overrides and the reconcile's")
+    print("      # own reports, copied from the journal by %s"
+          % COPY_TIMER_UNIT)
+    print("      # and readable like the trail (ADR-0044). Trust each row's uid,")
+    print("      # which journald stamped; the record is the caller's claim.")
+    print("      # Its copy_started and gap rows say what span it covers.")
+    print("      # An ordinary user cannot write %s," % audit_path(spool))
+    print("      # so the shim's fallback file holds none of this.")
     print("What is installed, without executing anything:")
     print("  cat %s" % marker)
     print("  cat %s" % os.path.join(args.prefix, "site.lock.json"))
@@ -4305,12 +4219,14 @@ def system_uninstall(args, env=None):
             "  are as they were. Put a root-owned install.sh and\n"
             "  wrapped_names.sh back under %s, in a chain only root\n"
             "  can write, and run the uninstall again. Or, by hand, as root:\n"
-            "  `systemctl disable --now %s`, `systemctl stop %s`, remove\n"
-            "  both unit files from %s and `systemctl daemon-reload`;\n"
+            "  `systemctl disable --now %s %s`, `systemctl stop %s %s`,\n"
+            "  remove those four unit files from %s and\n"
+            "  `systemctl daemon-reload`;\n"
             "%s"
             "  then remove %s, the relink's two memories,\n"
             "  %s and %s, and the injection marker, %s.\n"
-            % (helper_dir, TIMER_UNIT, SERVICE_UNIT, args.unit_dir,
+            % (helper_dir, TIMER_UNIT, COPY_TIMER_UNIT, SERVICE_UNIT,
+               COPY_SERVICE_UNIT, args.unit_dir,
                hook_steps,
                os.path.join(args.prefix, "bin"),
                os.path.join(args.spool_dir, UNCOVERED_NAME),
@@ -4398,7 +4314,13 @@ def system_uninstall(args, env=None):
     # removes them, while still reporting success.
     run(["systemctl", "stop", SERVICE_UNIT],
         check=False, dry_run=args.dry_run, env=env)
-    # BOTH units, exactly as the install path does: a live timer sitting
+    # And the journal copy's pair (ADR-0044), which runs journal_copy.py out
+    # of the prefix as root.
+    run(["systemctl", "disable", "--now", COPY_TIMER_UNIT],
+        check=False, dry_run=args.dry_run, env=env)
+    run(["systemctl", "stop", COPY_SERVICE_UNIT],
+        check=False, dry_run=args.dry_run, env=env)
+    # EVERY unit, exactly as the install path does: a live timer sitting
     # there ready to fire `install.sh --relink` would rebuild the farm this
     # function is about to remove.
     if not args.dry_run and _units_are_down(env) != 0:
@@ -4408,7 +4330,7 @@ def system_uninstall(args, env=None):
     # filesystem, say -- and printing "removed" over it claims an outcome
     # this did not achieve.
     failures = []
-    for name in (SERVICE_UNIT, TIMER_UNIT):
+    for name in (SERVICE_UNIT, TIMER_UNIT, COPY_SERVICE_UNIT, COPY_TIMER_UNIT):
         target = os.path.join(args.unit_dir, name)
         if run(["rm", "-f", target], check=False,
                dry_run=args.dry_run, env=env).returncode != 0:
@@ -4659,6 +4581,35 @@ def read_installed_lock(prefix):
     return lock
 
 
+def unit_lines(prefix, spool, unit_dir):
+    """One line per unit this build writes, saying whether the file under
+    `unit_dir` is the one this build renders. Reported, not judged: unit
+    files are not in the lock, and a unit an operator overrode with a
+    drop-in is still this file. All four, so a node that lost the journal
+    copy's pair is visible without root (ADR-0044)."""
+    lines = []
+    for name, text in all_units(prefix, spool):
+        path = os.path.join(unit_dir, name)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            lines.append("%s: ABSENT" % path)
+            continue
+        except OSError as exc:
+            lines.append("%s: could not be read (%s)"
+                         % (path, exc.strerror or exc))
+            continue
+        with os.fdopen(fd, encoding="utf-8", errors="replace") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                lines.append("%s: not a regular file" % path)
+                continue
+            have = fh.read()
+        lines.append("%s: %s" % (path, "as this build renders it"
+                                 if have == text else "DIFFERS from what "
+                                 "this build renders"))
+    return lines
+
+
 def system_verify(args, out=None):
     """Compare the installed tree against the record it was built from.
 
@@ -4715,6 +4666,12 @@ def system_verify(args, out=None):
         else:
             out.write("  no named ACL entry grants read on the spool beyond "
                       "the %s group.\n" % DEFAULT_SPOOL_GROUP)
+    unit_dir = getattr(args, "unit_dir", None)
+    if spool and unit_dir and REAPER_ACTION in REAPER_FLAGS:
+        # Reported, not judged, like the ACL lines above.
+        out.write("  the systemd units, beside what this build renders:\n")
+        for line in unit_lines(prefix, spool, unit_dir):
+            out.write("    %s\n" % line)
     out.write("\n")
     for line in lines:
         out.write(line + "\n")

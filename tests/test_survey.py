@@ -182,6 +182,7 @@ def test_proposed_block_parses_and_validates(mount_table):
     minimal = ('schema_version = 1\n[site]\ndisplay_name = "Minimal"\n'
                '[install]\nspool_group = "wbaudit"\ntrusted_groups = []\n'
                '[slurm]\npartition = "p"\n[timer]\non_calendar = "*:00:30"\n'
+               'journal_copy_on_calendar = "*:05:40"\n'
                '[reaper]\naction = "report"\n'
                '[agent_hook]\nenabled = false\n'
                'managed_settings = "/etc/claude-code/managed-settings.d/wb.json"\n')
@@ -398,6 +399,7 @@ def test_a_mount_point_site_toml_cannot_name_is_reported_not_proposed(
     minimal = ('schema_version = 1\n[site]\ndisplay_name = "Minimal"\n'
                '[install]\nspool_group = "wbaudit"\ntrusted_groups = []\n'
                '[slurm]\npartition = "p"\n[timer]\non_calendar = "*:00:30"\n'
+               'journal_copy_on_calendar = "*:05:40"\n'
                '[reaper]\naction = "report"\n'
                '[agent_hook]\nenabled = false\n'
                'managed_settings = "/etc/claude-code/managed-settings.d/wb.json"\n')

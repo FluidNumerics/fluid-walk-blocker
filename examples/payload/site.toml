@@ -66,10 +66,9 @@ spool_group = "wbaudit"
 # against /etc/login.defs, and refuses one that has any.
 trusted_groups = []
 unit_dir = "/etc/systemd/system"
-# Grant spool_group read on the systemd journal, where Layer 1's records land
-# under each refused user's own uid. The WHOLE journal -- every service, every
-# user -- so turn it on only once that group may read all of it (ADR-0026).
-journal_readable = false
+# Where a payload built before ADR-0044 put its journal ACL drop-in. Still
+# read: every deploy removes that drop-in and revokes the read it granted.
+# (`journal_readable` is withdrawn; the build refuses it.)
 tmpfiles_dir = "/etc/tmpfiles.d"
 staging_parent = "/run"
 tool_search_path = [
@@ -120,6 +119,7 @@ date = "/usr/bin/date"
 timeout = "/usr/bin/timeout"
 sh = "/bin/sh"
 python3 = "/usr/bin/python3"
+journalctl = "/usr/bin/journalctl"
 bfs = "/usr/bin/bfs"
 
 [slurm]
@@ -201,3 +201,12 @@ relink_kill_after_s = 10
 # retained window on the node (docs/site-config.md) and set at most half of
 # it; never below 3600.
 reassert_interval_s = 21600
+# Layer 1's records live in journald, which on a busy login node may keep
+# less than a day. This timer copies them into the spool as
+# layer1-audit.jsonl (ADR-0044). Measure the oldest entry the journal holds
+# (`journalctl -o short-iso-precise | head -n 1`) and fire at least twice
+# within the shortest window measured; a `gap` row in the copy says it was
+# too slow. Required, and chosen against the live schedule like the slot
+# above -- never the same slot.
+journal_copy_on_calendar = "*:02,22,42:40"
+journal_copy_timeout_s = 60

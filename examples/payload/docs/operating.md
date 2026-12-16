@@ -168,6 +168,7 @@ What the payload contains:
 | `reaper.py` | Layer 2, stamped from `[reaper]` and `[filesystems]` |
 | `search_rules.py` | the rule table, verbatim; the reaper imports it |
 | `survey.py` | the mount survey, verbatim |
+| `journal_copy.py` | Layer 1's journal records into the spool, verbatim; run as root by `walk-blocker-journal-copy.service` and imports `reaper.py`'s spool checks (ADR-0044) |
 | `walk-job` | the sanctioned alternative, stamped from `[slurm]` and the `bfs` pin |
 | `shim/guard.sh` | Layer 1, rendered from the rule table and `site.toml` |
 | `shim/wrapped_names.sh` | the wrapped-name list, rendered likewise |
@@ -391,18 +392,21 @@ account (ADR-0004):
   runs;
 - the reaper's service and timer under `[install].unit_dir`, enabled and
   started as `walk-blocker.timer`;
-- when `[install].journal_readable` is on, a `tmpfiles.d` drop-in,
-  `walk-blocker-journal.conf` under `[install].tmpfiles_dir`, that gives the
-  `[install].spool_group` read access to the journal (ADR-0026): `r-x` ACLs,
-  access and default, on `/var/log/journal` and `/run/log/journal` and on the
-  machine-ID directory in each, and `r--` on the `*.journal*` files in it. It
-  names the gid, never the group name, because tmpfiles resolves names through
-  NSS and can run at boot before a directory service is up. The deploy
-  rewrites it on every run and applies it with `systemd-tmpfiles --create`.
-  Every deploy revokes each gid recorded in the earlier drop-in that it no
-  longer grants, so a changed spool group is revoked rather than left holding
-  the journal. A deploy with the option off removes the drop-in and revokes
-  every gid it recorded; `--uninstall` does the same.
+- the journal copy's service and timer beside them,
+  `walk-blocker-journal-copy.service` and `.timer`, enabled and started after
+  the reaper's at `[timer].journal_copy_on_calendar` (ADR-0044). The service
+  runs `journal_copy.py` as root under `timeout --kill-after`, and shares no
+  ordering or dependency with the reaper's, so a stalled journal stalls the
+  copy and never a poll. It copies every `walk-blocker` journal entry after
+  the last one it saved into `layer1-audit.jsonl` in the spool (§12);
+- no journal grant. A payload built before ADR-0044 could write
+  `walk-blocker-journal.conf` under `[install].tmpfiles_dir`, a `tmpfiles.d`
+  drop-in granting the spool group read on the whole journal (ADR-0026).
+  Every deploy now removes that drop-in, after the timers are armed, and
+  revokes with `setfacl -R -P -x` under `/var/log/journal` and
+  `/run/log/journal` every gid it records, today's spool group included.
+  `--uninstall` does the same. A hand-set ACL on the journal is neither
+  checked nor removed;
 - when `[agent_hook].enabled` is on, the Claude Code plugin under
   `<prefix>/agent` and a managed-settings drop-in at
   `[agent_hook].managed_settings` (ADR-0036), written root-owned 0644 after
@@ -444,8 +448,9 @@ What it verifies, and refuses on:
   When more than one step fails, the exit status is the most severe and
   the rest are reported on stderr only: a hook-proof failure (4) outranks
   the agent hook's step (the status of its command, or 1 when its drop-in
-  could not be written), which outranks a journal step that did not land
-  (10, or the status of the journal step's own command). `install.sh` runs while the timer is disabled, so
+  could not be written), which outranks the journal copy's timer (the status
+  of its `enable --now`), which outranks the revoke of an earlier journal
+  grant (the status of its command). `install.sh` runs while the timer is disabled, so
   its output carries a line saying the timer is not armed; that is the
   state at that moment. The deploy enables the timer after it unless it
   stops before that point (§14);
@@ -565,13 +570,12 @@ it.
 | 4 | `--system` | `install.sh --system`'s required-hook proof | Layer 1 is not proven. The units are written and the timer enabled, so Layer 2 is running; best-effort hooks were not written (§8, "What it verifies"). |
 | 4 | `--verify` | reading the record and the files | no answer: the prefix is not a directory, `site.lock.json` is missing or not a record it can read, or a file could not be read. Not a clean result. |
 | 5 | `--system` | after the payload is copied | a copied entry is a symlink, the prefix fails the ownership check before `install.sh` runs, or the spool could not be created. No unit is written and the timer stays disabled. On the first two, the entries this run copied are removed. An entry whose `rm -rf` fails is named on stderr as not removed, and the ownership refusal then says the named entries were NOT removed instead of that the payload was (issue #221). |
-| 5 | `--uninstall`, `--uninstall --dry-run` | the teardown helper's check, before the first command | the deployed `shim/install.sh` or `wrapped_names.sh` failed its checks. Nothing has been touched: the timer and the service are as they were, and the message says how to finish by hand. |
+| 5 | `--uninstall`, `--uninstall --dry-run` | the teardown helper's check, before the first command | the deployed `shim/install.sh` or `wrapped_names.sh` failed its checks. Nothing has been touched: the timers and the services are as they were, and the message says how to finish by hand. |
 | 6 | `--system`, `--system --dry-run`, `--uninstall`, `--uninstall --dry-run` | the checks before the first command | a refusal: a root-write path, group, spool, prefix, hook file, journal drop-in or agent hook drop-in failed its check, or with `[agent_hook].enabled` on, a file at the agent drop-in's path is not walk-blocker's, or `rg` does not resolve in `[install].tool_search_path` (install only); the prefix carries no payload marker (uninstall only); the payload does not match its own record (ADR-0029), which the install also checks on its snapshot once it is staged; a payload file entry is not a regular file, which the install refuses by `lstat` before it copies anything (install only); the installed `site.toml` is not this build's (ADR-0027, uninstall only); `install.sh`'s own dry run refused (`--system --dry-run` only, and it ends the preview before the other checks); `install.sh`'s own uninstall dry run refused on a hook file (`--uninstall --dry-run` only, issue #219), which the writing helper would refuse only after the units are removed; or a check could not be made with privilege. The install's dry run makes the payload check even when an earlier check refused, and reports both. |
-| 7 | `--system`, `--uninstall` | the units-down check | the timer or service could not be confirmed inactive, or the timer is still enabled, after both were told to stop. Nothing under the prefix was touched. The uninstall reaches this only once its teardown helper has passed its check; with a bad helper it exits 5 before stopping anything. |
+| 7 | `--system`, `--uninstall` | the units-down check | a timer or service, the reaper's or the journal copy's, could not be confirmed inactive, or a timer is still enabled, after all four were told to stop. Nothing under the prefix was touched. The uninstall reaches this only once its teardown helper has passed its check; with a bad helper it exits 5 before stopping anything. |
 | 8 | `--uninstall` | the teardown | the units were removed, but `install.sh --uninstall` exited non-zero (8 when it left a hook file untouched because an opening marker in it is not closed, issue #218), or removing a unit file, the journal drop-in or the agent hook's drop-in, `systemctl daemon-reload`, or a journal revoke failed |
 | 9 | `--system` | the ownership check after `install.sh` | the hook blocks and the shim farm are in place, no unit was written and the timer stays disabled |
-| 10 | `--system` | the journal step, last | the journal grant did not land (ADR-0026). The timer is armed and Layer 2 is reporting. |
-| a command's own status | `--system` | `install.sh --system`, or any command whose status the install checks | `install.sh` failed with anything but 4 (its own refusals exit 3), and the timer stays disabled; or a command failed and the run stopped there. While the snapshot is staged (its `install -d`), before the previous units are stopped, they are left as they were. After that and up to `systemctl daemon-reload` — the `rm -rf` that clears a payload directory before its copy, so that a directory that survives is never copied into (issue #221), `cp`, `install`, `chown`, a `chmod` of the ownership pass including the exact mode it sets on each directly-executed script, `daemon-reload` itself — the timer stays disabled. A failed `enable --now` leaves the timer as systemctl left it. In the agent hook's step or the journal step, after the timer is armed — `rm`, `systemd-tmpfiles` or `setfacl` — it stays armed, and a failure in the agent hook's step does not end the run: the journal step still runs. A command that could not be started at all has the shell's status: 127 if it was not found, 126 if it was found but could not be run (issue #194). Where the run stops at that command, it is reported as a failed one is, `failed: <cmd>` and then the reason. Where a command's failure does not stop the run, the reason is printed and the step's own outcome follows: the uninstall's teardown exits 7 or 8, a directory copy (`cp -a`) into the snapshot and `install.sh`'s dry run exit 6. A missing `install` stops the snapshot at its `install -d`, with 127. |
+| a command's own status | `--system` | `install.sh --system`, or any command whose status the install checks | `install.sh` failed with anything but 4 (its own refusals exit 3), and the timer stays disabled; or a command failed and the run stopped there. While the snapshot is staged (its `install -d`), before the previous units are stopped, they are left as they were. After that and up to `systemctl daemon-reload` — the `rm -rf` that clears a payload directory before its copy, so that a directory that survives is never copied into (issue #221), `cp`, `install`, `chown`, a `chmod` of the ownership pass including the exact mode it sets on each directly-executed script, `daemon-reload` itself — the timer stays disabled. A failed `enable --now` leaves the timer as systemctl left it. In the agent hook's step, the journal copy's `enable --now` or the journal step, after the reaper's timer is armed — `rm`, `systemctl` or `setfacl` — it stays armed, and a failure in the agent hook's step or the copy's timer does not end the run: the journal step still runs. A command that could not be started at all has the shell's status: 127 if it was not found, 126 if it was found but could not be run (issue #194). Where the run stops at that command, it is reported as a failed one is, `failed: <cmd>` and then the reason. Where a command's failure does not stop the run, the reason is printed and the step's own outcome follows: the uninstall's teardown exits 7 or 8, a directory copy (`cp -a`) into the snapshot and `install.sh`'s dry run exit 6. A missing `install` stops the snapshot at its `install -d`, with 127. |
 
 When more than one step fails, worst case wins, as §8 states under "What it
 verifies": the status is the most severe and the rest are reported on stderr
@@ -583,13 +587,14 @@ re-arm Layer 2, or the agent hook's step. If the ownership check after
 disabled. If `systemctl daemon-reload` or `enable --now` then fails, the
 status is that command's own, not 4, because 4 promises that Layer 2 is
 running and here it is not known to be; `deploy.py` says on stderr that
-neither layer can be relied on (issue #145). If the agent hook's step or the
-journal step then fails after a required hook failed its proof, the status
-is still 4. The agent hook's step runs after the timer is armed, and its
-failure does not end the run: the journal step still runs, and the status is
-the agent step's own (its command's, or 1 when its drop-in could not be
-written) unless a required hook failed its proof. A journal failure after it
-is reported on stderr only. Under `--verify`, drift and an unreadable file
+neither layer can be relied on (issue #145). If the agent hook's step, the
+journal copy's timer or the journal step then fails after a required hook
+failed its proof, the status is still 4. The agent hook's step and the
+copy's `enable --now` run after the reaper's timer is armed, and a failure
+in either does not end the run: the journal step still runs, and the status
+is the agent step's own (its command's, or 1 when its drop-in could not be
+written), else the copy's command's, unless a required hook failed its
+proof. A journal step failure after either is reported on stderr only. Under `--verify`, drift and an unreadable file
 together exit 1. The install's dry
 run can report two refusals, from its checks and from the payload check, but
 both are 6. Order, not severity, decides between the uninstall's 5 and 7:
@@ -723,6 +728,46 @@ because a monitored account cannot append to a root-owned file:
 journalctl -t walk-blocker -o json
 ```
 
+**The copy**, `<spool_dir>/layer1-audit.jsonl`, is where Layer 1's records
+are read (ADR-0044). `walk-blocker-journal-copy.timer` fires at
+`[timer].journal_copy_on_calendar`, and its root-run service appends every
+`walk-blocker` journal entry after the last one it saved, one row per entry:
+`uid` and `pid` from journald's `_UID` and `_PID`, `ts` from the entry's
+realtime stamp in UTC, `cursor`, and the record itself parsed from
+`MESSAGE` under `record`, or kept as text under `message` with
+`"unparsed": true` when it is not one JSON object. It is `0640`, readable
+by root and `[install].spool_group` by its mode bits, like the trail, and
+rotates once, to `layer1-audit.jsonl.1`, past `[reaper].audit_max_bytes`.
+Its position is `<spool_dir>/layer1-copy.state`, saved only after the rows
+it covers are synced.
+
+```sh
+tail -F <spool_dir>/layer1-audit.jsonl
+```
+
+Three habits when reading it:
+
+- **Trust `uid`, not the record.** Any account can run `logger -t
+  walk-blocker` with any text, so a `refused` row can be forged, in the copy
+  as in the journal. Its `uid` is still the forger's, stamped by journald
+  from the socket; the record's own fields are the caller's claim. Rows with
+  `uid` 0 are the relink's.
+- **Dedup on `cursor`.** A copy interrupted between its write and its saved
+  position copies the same entries again on the next run, so rows can
+  repeat. They never vanish silently.
+- **Read the coverage rows first.** The first run writes one
+  `"event": "copy_started"` row naming the oldest entry the journal still
+  held, so the copy covers nothing before it. A `"event": "gap"` row says
+  the journal's oldest entry was newer than the time the previous run read
+  through, so records in between may be missing — not that any were. Any
+  `gap` after `copy_started` says the timer fires too seldom for this
+  node's retention (§10).
+
+The copy unit's own exit codes are `0` (copied, or nothing new), `2` (the
+journal could not be read, or the read timed out) and `4` (UNRECORDED: the
+spool failed its check or a write into it failed). Neither failure saves a
+position, so the next run starts from the same place.
+
 It carries three kinds of record:
 
 - the shim's **escape-hatch overrides** — `WALK_BLOCKER_UNSCOPED=1` on a
@@ -773,9 +818,8 @@ It carries three kinds of record:
   count when the time comes to read real findings against real traffic.
   Two properties of journald apply: under its default `SplitMode=uid` a
   refusal lands in the refused user's own journal file, which that user,
-  root and systemd's `adm` read — and the spool group only when
-  `[install].journal_readable` grants it the whole journal (ADR-0026); and
-  a session that
+  root and systemd's `adm` read, and the spool group reads it in the copy
+  (ADR-0044); and a session that
   produces refusals faster than journald's per-unit rate limit loses the
   excess, which journald marks with its own "suppressed N messages" line;
 - an **`uncovered_mount`** record, at notice priority, when a mount's
@@ -831,7 +875,8 @@ a standing uncovered mount (ADR-0030) and standing coverage drift
 (ADR-0031) are re-asserted on that cadence, so quiet over a shorter window
 means only that nothing changed in it, not that nothing is uncovered or
 unlinked. Read `<spool_dir>/uncovered-mounts.state` and
-`<spool_dir>/linked-names.state` for the current sets.
+`<spool_dir>/linked-names.state` for the current sets. In the copy, quiet
+means quiet since its `copy_started` row, less any span a `gap` row names.
 **What it does not mean** is that no unbounded walk ran. Every Layer 1
 bypass — an absolute path, a private `PATH`, a container, a batch script, a
 shell function, a second-level shell, a session that started before the
@@ -852,8 +897,9 @@ record, and whether the record will still be there when someone asks.
 | Record | Written by | Readable by | Kept until |
 |---|---|---|---|
 | `<spool_dir>/reaper-audit.jsonl` | the reaper, on every change of action, including every kill and every kill that did not land | root, `[install].spool_group`, and any account a named ACL entry on the spool grants read (ADR-0025; the deploy lists them) | it passes `[reaper].audit_max_bytes`, then one generation more as `.1` |
-| the unit's journal (the reaper's stdout) | the reaper, every finding every poll | root, `adm`, and the spool group when `[install].journal_readable` is on (ADR-0026) | journald vacuums it |
-| Layer 1's journal records | the shim and the relink | the refused user (their own file), plus everyone in the row above | journald vacuums it |
+| the unit's journal (the reaper's stdout) | the reaper, every finding every poll | root and `adm` | journald vacuums it |
+| Layer 1's journal records | the shim and the relink | the refused user (their own file), root and `adm` | journald vacuums it |
+| `<spool_dir>/layer1-audit.jsonl` | the journal copy, as root, from the row above (ADR-0044) | root, `[install].spool_group`, and any account a named ACL entry on the spool grants read | it passes `[reaper].audit_max_bytes`, then one generation more as `.1` |
 
 Three consequences, and none of them is visible from the trail alone:
 
@@ -871,17 +917,19 @@ Three consequences, and none of them is visible from the trail alone:
   Read its oldest row to know what it covers. The one case where the journal
   holds something the trail does not is exit 4, UNRECORDED: those findings
   reached the journal only, and no kill was sent.
-- **Layer 1's records live only as long as the journal.** journald's
-  retention is a property of the node, not of this tree, and under
-  `SplitMode=uid` it is usually file count, not disk, that runs out first:
-  every active user has their own file, and `SystemMaxFiles` (default 100)
-  caps the archived files for all of them together. On a login node with
-  many users that can be less than a day. A `proven-quiet` Layer 1 then
-  means quiet within that window, not since install. The two standing
-  conditions, an `uncovered_mount` (ADR-0030) and coverage drift as
-  `coverage_change` (ADR-0031), are re-asserted every
-  `[timer].reassert_interval_s` so they survive that rotation; set the
-  interval to at most half the shortest window measured here
+- **Layer 1's records last as long as the copy, if the copy keeps up.**
+  journald's retention is a property of the node, not of this tree, and
+  under `SplitMode=uid` it is usually file count, not disk, that runs out
+  first: every active user has their own file, and `SystemMaxFiles`
+  (default 100) caps the archived files for all of them together. On a
+  login node with many users that can be less than a day. The copy keeps
+  the records past that (ADR-0044), but only those it read before journald
+  rotated them away: set `[timer].journal_copy_on_calendar` to fire at
+  least twice within the shortest window measured here, and read any `gap`
+  row as the cadence falling behind. The two standing conditions, an
+  `uncovered_mount` (ADR-0030) and coverage drift as `coverage_change`
+  (ADR-0031), are still re-asserted every `[timer].reassert_interval_s`;
+  set the interval to at most half the shortest window
   (`docs/site-config.md`). Other change records and refusals are not
   re-asserted. Measure it:
 
@@ -890,12 +938,13 @@ systemd-analyze cat-config systemd/journald.conf | grep -E 'SplitMode|SystemMax|
 journalctl --disk-usage
 journalctl -o short-iso-precise | head -n 1    # the oldest entry you can read
 head -n 1 <spool_dir>/reaper-audit.jsonl       # the oldest row of the trail
+head -n 1 <spool_dir>/layer1-audit.jsonl       # copy_started: where the copy begins
+grep -c '"event": "gap"' <spool_dir>/layer1-audit.jsonl   # 0 when it keeps up
 ```
 
-Raising journald's retention keeps Layer 1's evidence longer. It does not
-help a user confirm a kill, and it lengthens the history the spool group
-can read when `[install].journal_readable` is on, which is a change to
-ADR-0026's exposure, not only to disk use.
+Raising journald's retention gives the copy more slack. It does not help a
+user confirm a kill, and it no longer widens what the spool group reads,
+since that group reads the copy and not the journal (ADR-0044).
 
 ## 11. Ask the node what is deployed
 
@@ -1050,8 +1099,8 @@ Two changes deserve a second look before the rebuild. A change under
 preview (step 7) with particular care. If the change moves the prefix, the
 `unit_dir`, the `tmpfiles_dir` or a hook file, it is not a redeploy: the
 install writes to the new path and leaves what the old build wrote at the
-old path in place (§14), including, for `tmpfiles_dir`, the journal read its
-drop-in granted. Uninstall with the old payload first, then install the new
+old path in place (§14), including, for `tmpfiles_dir`, a journal drop-in
+an earlier payload wrote there and the journal read it granted. Uninstall with the old payload first, then install the new
 one. The new payload cannot do it: it was built from a different
 configuration, so its uninstall refuses the old install (§14). A change to
 `[timer].on_calendar` must be re-surveyed against the live schedule of the
@@ -1075,14 +1124,14 @@ any other configuration is refused, even one that differs by a comment, and
 so is an install whose `site.toml` is missing or is not the root-owned
 regular file the install wrote. A payload for a different `[install].prefix`
 is refused sooner, because the prefix it names carries no payload marker.
-The check holds because a node carries one walk-blocker install: the timer
-and service have fixed names, so systemd loads one of each. A second install
+The check holds because a node carries one walk-blocker install: the timers
+and services have fixed names, so systemd loads one of each. A second install
 under another prefix overwrites the first's unit files, or, with a different
 `[install].unit_dir`, the copy in whichever directory systemd searches first
 is the one that runs; the two never run side by side. Nothing refuses a
 second install, so uninstall the first before installing again. Where two
 prefixes carry the marker anyway, the uninstall removes the one its payload
-was built for, and stops the one pair of units whichever install wrote them.
+was built for, and stops the one set of units whichever install wrote them.
 
 The refusal changes nothing. On a mismatch it prints both hashes. To
 uninstall, build the configuration that is installed. In a clone of the
@@ -1112,10 +1161,11 @@ alone — reversing a control is the safer direction and does not need the
 same ceremony as installing one (ADR-0004). `--uninstall --dry-run` is not:
 like the install's dry run it writes nothing, needs no privilege, and names
 any check it could not make as an ordinary user rather than reporting it
-clean (ADR-0021). It stops and disables the timer and service and removes
-their unit files; removes the journal drop-in under
-`[install].tmpfiles_dir` and revokes, under each journal directory that
-exists, the read it granted to the gids it records (ADR-0026); removes the
+clean (ADR-0021). It stops and disables both timers and both services, the
+reaper's and the journal copy's, and removes their four unit files; removes
+a journal drop-in an earlier payload left under `[install].tmpfiles_dir`
+and revokes, under each journal directory that exists, the read it granted
+to the gids it records (ADR-0026, ADR-0044); removes the
 agent hook's managed-settings drop-in at `[agent_hook].managed_settings`
 when it is walk-blocker's, whatever `[agent_hook].enabled` says now
 (ADR-0036), and leaves the plugin's files with the payload; strips every hook block
@@ -1199,7 +1249,8 @@ that is not about a hook file, and says so: root, the helper's own
 and whether systemd stops the units.
 
 `install.sh --uninstall` exists too, and takes Layer 1 off but removes
-less: the unit files, and the journal drop-in with its grant, stay until
+less: the unit files, the journal copy's timer, which keeps copying, and an
+earlier payload's journal drop-in with its grant stay until
 `deploy.py --uninstall` removes them. Run it as root from the deployed copy,
 `sh <prefix>/shim/install.sh --uninstall`: as root it sources the
 `wrapped_names.sh` beside it, and refuses one that is not root-owned or
@@ -1215,9 +1266,10 @@ hook file with an opening marker that is not closed before the end of the
 file or the next opening one is left untouched and named, the rest of the teardown carries on, and it exits 8,
 the code `deploy.py --uninstall` gives a teardown that did not fully
 succeed (issue #218). It leaves in
-place the payload under the prefix, the disabled unit files, the journal
-drop-in and the grant it records, the `<file>.walk-blocker.orig` backups,
-and the spool with its audit trail. The only restore is
+place the payload under the prefix, the reaper's disabled unit files, the
+journal copy's units, still armed, an earlier payload's journal drop-in and
+the grant it records, the `<file>.walk-blocker.orig` backups, and the spool
+with its audit trail and Layer 1's copy. The only restore is
 `python3 deploy.py --system` from a payload, which puts back both layers;
 to finish the teardown instead, run `python3 deploy.py --uninstall` from
 the payload, as above. `sh <prefix>/shim/install.sh --system` is not a

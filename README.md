@@ -157,6 +157,7 @@ after which nothing is measurable.
 | `node/shim/install.sh` | the shell installer and the per-poll reconcile |
 | `node/shim/measure.sh`, `measure-flags.sh` | the shim's performance gate; the flag-clustering probe for the rule table |
 | `node/survey.py` | the mount survey, tier three of the mount policy |
+| `node/journal_copy.py` | Layer 1's journal records, copied into the spool on a timer of their own (ADR-0044) |
 | `node/docs/what-to-run-instead.md.in` | the users' page, rendered per site into the payload's `docs/` |
 | `node/agent/` | the agent hook for Claude Code (ADR-0036): the hook, and the rules and skill templates the payload's `agent/` plugin is rendered from |
 | `node/walk-job` | the sanctioned alternative |
