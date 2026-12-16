@@ -346,12 +346,20 @@ journal, is withdrawn: `validate` refuses a `site.toml` that sets it,
 `true` or `false`, and every deploy removes the drop-in an earlier payload
 wrote under `tmpfiles_dir` and revokes the gids it records.
 
-1. Measure the retention as for the re-assertion interval below:
-   `journalctl -o short-iso-precise | head -n 1` against the current time,
-   on a busy day.
-2. Set `journal_copy_on_calendar` to fire at least twice within the
-   shortest window measured, so entries are copied before journald rotates
-   them away. Choose its minute and second against the live schedule as for
+1. Measure the retention on a busy day, as root, for the user with the
+   most archived journal files, whose own file rotates fastest:
+
+   ```sh
+   ls /var/log/journal/*/ | sed -n 's/^user-\([0-9]*\)@.*/\1/p' | sort | uniq -c | sort -rn | head -n 1
+   journalctl --file='/var/log/journal/*/user-<uid>*' -o short-iso-precise | head -n 1
+   ```
+
+   against the current time.
+2. Set `journal_copy_on_calendar` to fire at least twice within that
+   window, so entries are copied before journald rotates them away. The
+   copy's `gap` row detects only rotation of the whole journal, not of one
+   user's file (ADR-0044), so it cannot tell you this value is too slow
+   for the busiest user. Choose its minute and second against the live schedule as for
    `[timer].on_calendar` (survey the node first), and clear of the reaper's
    slot; `validate` refuses the identical expression.
 3. `journal_copy_timeout_s` bounds one read of the journal (default 60).
@@ -368,7 +376,8 @@ wrote under `tmpfiles_dir` and revokes the gids it records.
 
 Re-measure when journald's settings or the node's user count change. Any
 `"event": "gap"` row after the `"event": "copy_started"` row in
-`layer1-audit.jsonl` says the copy fires too seldom for this node.
+`layer1-audit.jsonl` says the copy fires too seldom even for the whole
+journal.
 
 ## Decide whether the agent hook ships, and to which hosts
 

@@ -761,7 +761,10 @@ Three habits when reading it:
   the journal's oldest entry was newer than the time the previous run read
   through, so records in between may be missing — not that any were. Any
   `gap` after `copy_started` says the timer fires too seldom for this
-  node's retention (§10).
+  node's retention (§10). It detects only rotation of the whole journal:
+  under `SplitMode=uid` a busy user's own file can rotate records away while
+  another file still holds an older entry, and no row is written, so no
+  `gap` row does not prove nothing was lost.
 
 The copy unit's own exit codes are `0` (copied, or nothing new), `2` (the
 journal could not be read, or the read timed out) and `4` (UNRECORDED: the
@@ -925,8 +928,9 @@ Three consequences, and none of them is visible from the trail alone:
   login node with many users that can be less than a day. The copy keeps
   the records past that (ADR-0044), but only those it read before journald
   rotated them away: set `[timer].journal_copy_on_calendar` to fire at
-  least twice within the shortest window measured here, and read any `gap`
-  row as the cadence falling behind. The two standing conditions, an
+  least twice within the busiest user's file window measured here, and read
+  any `gap` row as the cadence falling behind the whole journal. A loss in
+  one user's file writes no `gap` row (ADR-0044). The two standing conditions, an
   `uncovered_mount` (ADR-0030) and coverage drift as `coverage_change`
   (ADR-0031), are still re-asserted every `[timer].reassert_interval_s`;
   set the interval to at most half the shortest window
@@ -937,9 +941,11 @@ Three consequences, and none of them is visible from the trail alone:
 systemd-analyze cat-config systemd/journald.conf | grep -E 'SplitMode|SystemMax|MaxRetention'
 journalctl --disk-usage
 journalctl -o short-iso-precise | head -n 1    # the oldest entry you can read
+ls /var/log/journal/*/ | sed -n 's/^user-\([0-9]*\)@.*/\1/p' | sort | uniq -c | sort -rn | head -n 1    # count, uid: the busiest user
+journalctl --file='/var/log/journal/*/user-<uid>*' -o short-iso-precise | head -n 1   # that user's window
 head -n 1 <spool_dir>/reaper-audit.jsonl       # the oldest row of the trail
 head -n 1 <spool_dir>/layer1-audit.jsonl       # copy_started: where the copy begins
-grep -c '"event": "gap"' <spool_dir>/layer1-audit.jsonl   # 0 when it keeps up
+grep -c '"event": "gap"' <spool_dir>/layer1-audit.jsonl   # 0 when it keeps up with the whole journal
 ```
 
 Raising journald's retention gives the copy more slack. It does not help a

@@ -35,6 +35,10 @@ after a state file that could not be read), naming the oldest entry the
 journal still held, and `gap` when the journal's oldest entry is newer than
 the time the last run read through, so entries in between may have rotated
 away uncopied. A `gap` says records may be missing, never that any were.
+The oldest entry is the whole merged journal's, so a `gap` row detects only
+whole-journal rotation: under `SplitMode=uid` one user's file can rotate
+records away while another file still holds an older entry, and no row is
+written (ADR-0044).
 
 The file is written as the reaper writes the trail: through a checked spool
 descriptor, `O_NOFOLLOW`, only into a spool that carries its marker when run

@@ -88,7 +88,10 @@ Each copied row carries the journal's trusted fields: `uid` from `_UID`,
 in `<spool>/layer1-copy.state`, replaced by rename only after the rows it
 covers are written and synced. A run that finds the journal's oldest
 retained entry newer than the saved position appends one `gap` row naming
-both times before it copies. The first run appends a `copy_started` row
+both times before it copies. That entry is the oldest of the whole merged
+journal, so the row detects rotation of the whole journal only: under
+`SplitMode=uid` one user's file can rotate walk-blocker's records away while
+another file still holds an older entry, and no `gap` row is written. The first run appends a `copy_started` row
 naming the oldest entry it could read. A run that fails or times out saves
 nothing, so the next run starts from the same position.
 
@@ -111,9 +114,11 @@ the grant loses it at the upgrade. Exit `10` is retired.
 
 - **Layer 1's history lasts as long as the trail's, not the journal's.**
   The copy has to run more often than the journal rotates, or the record
-  between runs is lost, and the loss is written down as a `gap` row rather
-  than read as silence. A `gap` says records in that interval may be
-  missing, not that any were.
+  between runs is lost. A loss that rotates the whole journal past the last
+  run is written down as a `gap` row rather than read as silence; a loss
+  confined to one user's file is not, so the cadence is chosen against the
+  busiest user's file window, not the whole journal's. A `gap` says records
+  in that interval may be missing, not that any were.
 - **A stalled journal stalls only the copy.** The reaper's unit never
   waits on it. A copy that times out leaves its position where it was, and
   the next run covers the interval, or records a `gap` if the journal
@@ -148,11 +153,14 @@ the grant loses it at the upgrade. Exit `10` is retired.
 ## Re-measure when
 
 The node's journal retention, its user count, or journald's `SplitMode=`
-changes. Read the oldest entry the journal holds (`journalctl -o
+changes. Find the uid with the most archived journal files (`ls
+/var/log/journal/*/`, counting `user-<uid>@` names), read the oldest entry
+its files hold (`journalctl --file='/var/log/journal/*/user-<uid>*' -o
 short-iso-precise | head -n 1`) against the current time, and set
 `[timer].journal_copy_on_calendar` to fire at least twice within the
-shortest window measured. Any `gap` row in `layer1-audit.jsonl` after the
-`copy_started` row says the cadence is too slow for the node.
+shortest such window measured. Any `gap` row in `layer1-audit.jsonl` after
+the `copy_started` row says the cadence is too slow even for the whole
+journal; its absence does not prove the busiest user's file kept up.
 
 ## Site config touched
 
