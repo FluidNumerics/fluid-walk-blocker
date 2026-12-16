@@ -351,7 +351,7 @@ payload wrote under `tmpfiles_dir` records, then removes the drop-in.
 
    ```sh
    ls /var/log/journal/*/ | sed -n 's/^user-\([0-9]*\)@.*/\1/p' | sort | uniq -c | sort -rn | head -n 1
-   journalctl --file='/var/log/journal/*/user-<uid>*' -o short-iso-precise | head -n 1
+   journalctl --file='/var/log/journal/*/user-<uid>[@.]*' -o short-iso-precise | head -n 1
    ```
 
    against the current time.

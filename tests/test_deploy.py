@@ -3390,6 +3390,9 @@ def test_a_refused_uninstall_helper_gives_the_journal_revoke_commands(
         command = ("setfacl -R -P -x group:31337,default:group:31337 %s"
                    % root)
         assert "`%s`" % command in err, (command, err)
+    rm = "`rm -f %s`" % _dropin(args)
+    assert rm in err, err
+    assert err.rindex("`setfacl") < err.index(rm), err
 
 
 def test_the_printed_journal_revoke_is_quoted_for_a_shell(

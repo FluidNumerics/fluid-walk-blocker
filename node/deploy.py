@@ -4242,12 +4242,13 @@ def system_uninstall(args, env=None):
             sys.stderr.write(
                 "  Then revoke the journal read the drop-in %s granted\n"
                 "  (ADR-0026), under each of these roots that exists and is\n"
-                "  not a symlink, and remove the drop-in only after every\n"
-                "  command has succeeded:\n" % dropin)
+                "  not a symlink, then remove the drop-in, in this order and\n"
+                "  stopping at the first failure:\n" % dropin)
             for root in JOURNAL_ROOTS:
                 sys.stderr.write("    `%s`\n" % " ".join(
                     shlex.quote(c) for c in journal_revoke_command(granted,
                                                                    root)))
+            sys.stderr.write("    `rm -f %s`\n" % shlex.quote(dropin))
         return 5
 
     # The dry run's hook preview (issue #219): the deployed helper's own

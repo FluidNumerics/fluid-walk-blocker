@@ -156,7 +156,7 @@ upgrade and a failed revoke is retried. Exit `10` is retired.
 The node's journal retention, its user count, or journald's `SplitMode=`
 changes. Find the uid with the most archived journal files (`ls
 /var/log/journal/*/`, counting `user-<uid>@` names), read the oldest entry
-its files hold (`journalctl --file='/var/log/journal/*/user-<uid>*' -o
+its files hold (`journalctl --file='/var/log/journal/*/user-<uid>[@.]*' -o
 short-iso-precise | head -n 1`) against the current time, and set
 `[timer].journal_copy_on_calendar` to fire at least twice within the
 shortest such window measured. Any `gap` row in `layer1-audit.jsonl` after
