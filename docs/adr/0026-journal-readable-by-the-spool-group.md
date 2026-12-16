@@ -1,7 +1,7 @@
 # ADR-0026: A site may grant the spool group read on the whole journal, and the deployer proves the grant landed
 
 **Status:** accepted, 2026-09-28
-The Decision's grant, its tmpfiles drop-in, its proof and exit `10`, the build's refusal of a group systemd already grants, and the Consequences bullets that follow from the grant are narrowed by ADR-0044: the grant is withdrawn and Layer 1's records are copied into the spool, and the superseded wording is recorded under "Superseded wording" below.
+The Decision's grant, its tmpfiles drop-in, its proof and exit `10`, the build's refusal of a group systemd already grants, the Decision's paragraph on turning the grant off, the Re-measure paragraphs that weigh the grant, and the Consequences bullets that follow from the grant are narrowed by ADR-0044: the grant is withdrawn and Layer 1's records are copied into the spool, and the superseded wording is recorded under "Superseded wording" below.
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0026 — see `docs/evidence.md`
 
 ## Context
@@ -49,10 +49,9 @@ manages accounts, invisible to this deploy.
 
 ## Decision
 
-Turning the grant off, and `--uninstall`, remove the drop-in and revoke the
-gids it records. The gids come from the drop-in, not from today's spool
-group, so a site that changes both the group and the flag leaves no old
-grant behind.
+Every install, and `--uninstall`, remove the drop-in and revoke the gids it
+records. The gids come from the drop-in, not from today's spool group, so a
+site that changes the group leaves no old grant behind.
 
 ## Consequences
 
@@ -64,19 +63,9 @@ grant behind.
 
 ## Re-measure when
 
-The spool group's membership changes, or grows past the people who decide
-`--kill`: read `getent group <group>` and decide again whether that set may
-read the whole journal. Also when journald's `Storage=` or `SplitMode=`
-changes (`systemd-analyze cat-config systemd/journald.conf`), and after any
-change to the node's own journal ACLs (`getfacl` on the journal directories,
-counting named entries). A deploy with the grant on re-proves the grant
-itself.
-
-Also when the node's journal retention changes (`SystemMaxFiles=`,
-`SystemMaxUse=`, `MaxRetentionSec=`). The grant is to whatever the journal
-holds, so a longer retention widens it: the spool group reads more of every
-user's and every service's history, with nothing in this tree changed.
-Weigh that before raising retention to keep Layer 1's records longer.
+After any change to the node's own journal ACLs (`getfacl` on the journal
+directories, counting named entries): the revoke removes only the gids a
+drop-in names (ADR-0044).
 
 ## Site config touched
 
@@ -141,4 +130,27 @@ The Consequences above read:
 >   and this record adds the spool group as a reader where a site opts in and
 >   removes no reader.
 
-What holds instead: `[install].journal_readable` is withdrawn and the build refuses it. The spool group reads walk-blocker's records from `layer1-audit.jsonl` in the spool, copied there by `walk-blocker-journal-copy.service` (ADR-0044), and every install removes a drop-in a previous payload wrote and revokes the gids it records.
+The Decision's closing paragraph read:
+
+> Turning the grant off, and `--uninstall`, remove the drop-in and revoke the
+> gids it records. The gids come from the drop-in, not from today's spool
+> group, so a site that changes both the group and the flag leaves no old
+> grant behind.
+
+Re-measure read:
+
+> The spool group's membership changes, or grows past the people who decide
+> `--kill`: read `getent group <group>` and decide again whether that set may
+> read the whole journal. Also when journald's `Storage=` or `SplitMode=`
+> changes (`systemd-analyze cat-config systemd/journald.conf`), and after any
+> change to the node's own journal ACLs (`getfacl` on the journal directories,
+> counting named entries). A deploy with the grant on re-proves the grant
+> itself.
+>
+> Also when the node's journal retention changes (`SystemMaxFiles=`,
+> `SystemMaxUse=`, `MaxRetentionSec=`). The grant is to whatever the journal
+> holds, so a longer retention widens it: the spool group reads more of every
+> user's and every service's history, with nothing in this tree changed.
+> Weigh that before raising retention to keep Layer 1's records longer.
+
+What holds instead: `[install].journal_readable` is withdrawn and the build refuses it. The spool group reads walk-blocker's records from `layer1-audit.jsonl` in the spool, copied there by `walk-blocker-journal-copy.service` (ADR-0044), and every install revokes the gids a drop-in a previous payload wrote records, then removes the drop-in.

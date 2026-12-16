@@ -35,7 +35,7 @@
     "docs/adr/0023-a-record-states-what-holds-now.md": "e190cde1a16f1f7e9c94bff7ceef06f9b131e617017826d50bb190f204fc9202",
     "docs/adr/0024-a-refusal-is-legible-to-an-indirect-caller.md": "a98b5af98d8789d8f5a50ef659c49e19e22ca2df31ac9aaa7273b6293bec6f4a",
     "docs/adr/0025-spool-readable-by-a-site-group.md": "af9ff82cc320bd293e7972058424b4637303642805bac6d86478c9af0896774e",
-    "docs/adr/0026-journal-readable-by-the-spool-group.md": "8d774b6ddcb312926a32f79f2456839965613bb02fa18abd5de08721d447c3b2",
+    "docs/adr/0026-journal-readable-by-the-spool-group.md": "7033e1fc7066c9bcca67bec71861dc4696bf62a6546a65567f393e8e6355e3f3",
     "docs/adr/0027-uninstall-refuses-another-configuration.md": "f5f610b568f2d59bdc7f0e8e3610909373028a28813b4ad924129efff2631b41",
     "docs/adr/0028-an-orphaned-walk-has-the-same-budget.md": "8dedf85991397f3b4a344ffa316c153b2fcdaa50cdbb58b510b75feaa70fcd5e",
     "docs/adr/0029-the-payload-is-checked-against-its-own-record.md": "d28589c7b892f16925361d828d282722ea2da34065a49aad8d8907a2257e51d2",
