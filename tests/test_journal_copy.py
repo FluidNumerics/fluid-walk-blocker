@@ -254,6 +254,28 @@ def test_the_oldest_entry_read_stops_at_the_first_line(jc, tmp_path):
     assert time.monotonic() - started < 5
 
 
+def test_a_message_the_decoder_recurses_on_is_kept_unparsed(
+        jc, spool, journal, monkeypatch):
+    """On Python 3.9 a deeply nested MESSAGE raises RecursionError, not
+    ValueError, and an uncaught one stuck the copy on that entry every run.
+    The decoder is made to raise, since a literal nesting passes on a newer
+    Python and would be no oracle."""
+    bomb = "[" * 1000
+    real = jc.json.loads
+
+    def loads(text, *a, **kw):
+        if text == bomb:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(text, *a, **kw)
+
+    monkeypatch.setattr(jc.json, "loads", loads)
+    journal.set([_entry(1, message=bomb), _entry(2)])
+    assert _run(jc, spool, journal)[0] == 0
+    rows = _rows(spool)
+    assert rows[1]["unparsed"] is True and rows[1]["message"] == bomb
+    assert rows[2]["record"]["n"] == 2, "the next entry is copied"
+
+
 def test_a_failed_journal_read_is_exit_2_and_saves_nothing(jc, spool, journal):
     journal.set([_entry(1)])
     assert _run(jc, spool, journal)[0] == 0

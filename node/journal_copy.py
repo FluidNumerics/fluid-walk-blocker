@@ -227,7 +227,9 @@ def entry_row(entry):
     if isinstance(message, str):
         try:
             parsed = json.loads(message)
-        except ValueError:
+        # RecursionError too: Python 3.9's decoder recurses once per
+        # nesting level, and any account can send a deeply nested MESSAGE.
+        except (ValueError, RecursionError):
             parsed = None
     if isinstance(parsed, dict):
         row["record"] = parsed
