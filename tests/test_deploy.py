@@ -6664,10 +6664,15 @@ def test_a_live_copy_timer_stops_the_install(tmp_path, monkeypatch):
     assert ["install", "-d", "-m", "0700", args.prefix] not in calls
 
 
-def _failing_setfacl(calls):
+def _failing_setfacl(calls, only_root=None):
+    """setfacl fails; with only_root, only the revoke under that root does,
+    and every other setfacl is recorded and succeeds."""
     inner = recording_run(calls)
 
     def fake(cmd, check=True, capture=True, dry_run=False, env=None):
+        if cmd[0] == "setfacl" and only_root not in (None, cmd[-1]):
+            return inner(cmd, check=check, capture=capture, dry_run=dry_run,
+                         env=env)
         if cmd[0] == "setfacl":
             calls.append(cmd)
             if check:
@@ -6716,6 +6721,54 @@ def test_a_failed_revoke_on_uninstall_leaves_the_dropin_and_exits_8(
     assert ["rm", "-f", _dropin(args)] not in calls
     assert os.path.exists(_dropin(args))
     assert "could not revoke the journal ACL" in err.getvalue()
+
+
+def _two_journal_roots(tmp_path, monkeypatch):
+    """Two roots, as JOURNAL_ROOTS has on a node: a removal of the drop-in
+    after the first root's revoke shows only when the second one fails."""
+    first, _ = _journal_tree(tmp_path)
+    second = tmp_path / "journal-volatile"
+    second.mkdir()
+    monkeypatch.setattr(deploy, "JOURNAL_ROOTS", (first, str(second)))
+    return first, str(second)
+
+
+def test_a_failed_second_revoke_on_install_leaves_the_dropin(
+        tmp_path, monkeypatch):
+    """Mutation: remove the drop-in inside the root loop."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    first, second = _two_journal_roots(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls, second))
+    args = _args(tmp_path)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            pytest.raises(SystemExit) as exc:
+        deploy.system_execute(args)
+    assert exc.value.code != 0
+    assert [c[-1] for c in calls if c[0] == "setfacl"] == [first, second]
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert deploy.dropin_gids(_dropin(args)) == {31337}
+
+
+def test_a_failed_second_revoke_on_uninstall_leaves_the_dropin(
+        tmp_path, monkeypatch):
+    """Mutation: remove the drop-in inside the root loop."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    first, second = _two_journal_roots(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls, second))
+    args = _args(tmp_path, prefix=prefix)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(io.StringIO()):
+        assert deploy.system_uninstall(args) == 8
+    assert [c[-1] for c in calls if c[0] == "setfacl"] == [first, second]
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert os.path.exists(_dropin(args))
 
 
 def test_a_live_copy_service_stops_the_install(tmp_path, monkeypatch):
