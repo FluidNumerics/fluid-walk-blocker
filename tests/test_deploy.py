@@ -6711,6 +6711,31 @@ def test_a_failed_revoke_on_uninstall_leaves_the_dropin_and_exits_8(
     assert "could not revoke the journal ACL" in err.getvalue()
 
 
+def test_a_live_copy_service_stops_the_install(tmp_path, monkeypatch):
+    """R1.4: the copy's service runs journal_copy.py out of the prefix as
+    root, so one still activating keeps the payload where it is. Mutation:
+    drop COPY_SERVICE_UNIT from the units-down check."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    inner = recording_run(calls)
+
+    def activating(cmd, **kw):
+        if cmd == ["systemctl", "is-active", deploy.COPY_SERVICE_UNIT]:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 3, "activating\n", "")
+        return inner(cmd, **kw)
+
+    monkeypatch.setattr(deploy, "run", activating)
+    args = _args(tmp_path)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 7
+    assert deploy.COPY_SERVICE_UNIT in err.getvalue()
+    assert ["install", "-d", "-m", "0700", args.prefix] not in calls
+
+
 def test_a_copy_timer_that_will_not_arm_is_ranked_not_raised(
         tmp_path, monkeypatch):
     """Layer 2 is already armed; the revoke still runs; the copy's command
