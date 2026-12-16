@@ -186,8 +186,9 @@ TRUSTED_GROUPS = ()  # GENERATED from site.toml:install.trusted_groups
 # them into the spool (ADR-0044), where the spool group reads them as it
 # reads the trail. A payload built before that could instead grant the spool
 # group read on the WHOLE journal through a tmpfiles.d drop-in (ADR-0026).
-# The grant is withdrawn: every install removes such a drop-in and revokes
-# the gids it records, so the directory is still compiled in.
+# The grant is withdrawn: every install revokes the gids a drop-in records
+# and removes the drop-in only once every revoke has succeeded (one that
+# records no gid is left alone), so the directory is still compiled in.
 DEFAULT_TMPFILES_DIR = '/etc/tmpfiles.d'  # GENERATED from site.toml:install.tmpfiles_dir
 JOURNAL_DROPIN = "walk-blocker-journal.conf"
 # journald's two storage roots, persistent and volatile, where a revoke

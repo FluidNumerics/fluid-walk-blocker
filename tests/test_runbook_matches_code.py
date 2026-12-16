@@ -100,10 +100,12 @@ def test_the_runbook_lists_the_journal_revocation_the_uninstall_performs():
     body = body[body.index("def system_uninstall("):]
     assert "journal_revoke_command(" in body and '"rm", "-f", dropin' in body
     para = _uninstall_paragraph()
-    assert ("removes a journal drop-in an earlier payload left under "
-            "`[install].tmpfiles_dir` and revokes, under each journal "
-            "directory that exists, the read it granted to the gids it "
-            "records (ADR-0026, ADR-0044)") in para
+    assert ("revokes, under each journal directory that exists, the read "
+            "an earlier payload's journal drop-in under "
+            "`[install].tmpfiles_dir` granted to the gids it records, and "
+            "removes that drop-in only after every revoke has succeeded, "
+            "leaving one that records no gid alone (ADR-0026, "
+            "ADR-0044)") in para
 
 
 def test_the_runbook_lists_the_agent_dropin_the_uninstall_removes():

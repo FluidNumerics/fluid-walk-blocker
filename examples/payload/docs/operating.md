@@ -1189,13 +1189,15 @@ same ceremony as installing one (ADR-0004). `--uninstall --dry-run` is not:
 like the install's dry run it writes nothing, needs no privilege, and names
 any check it could not make as an ordinary user rather than reporting it
 clean (ADR-0021). It stops and disables both timers and both services, the
-reaper's and the journal copy's, and removes their four unit files; removes
-a journal drop-in an earlier payload left under `[install].tmpfiles_dir`
-and revokes, under each journal directory that exists, the read it granted
-to the gids it records (ADR-0026, ADR-0044); removes the
-agent hook's managed-settings drop-in at `[agent_hook].managed_settings`
-when it is walk-blocker's, whatever `[agent_hook].enabled` says now
-(ADR-0036), and leaves the plugin's files with the payload; strips every hook block
+reaper's and the journal copy's, and removes their four unit files;
+revokes, under each journal directory that exists, the read an earlier
+payload's journal drop-in under `[install].tmpfiles_dir` granted to the
+gids it records, and removes that drop-in only after every revoke has
+succeeded, leaving one that records no gid alone (ADR-0026, ADR-0044);
+removes the agent hook's managed-settings drop-in at
+`[agent_hook].managed_settings` when it is walk-blocker's, whatever
+`[agent_hook].enabled` says now (ADR-0036), and leaves the plugin's files
+with the payload; strips every hook block
 and removes the fish drop-in, for every hook the build knows, enabled or
 not, and whether or not that shell still resolves (ADR-0008, issue #196) —
 for a hook the site does not enable, only a block or a drop-in that is

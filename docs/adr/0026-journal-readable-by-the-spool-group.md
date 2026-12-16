@@ -49,9 +49,10 @@ manages accounts, invisible to this deploy.
 
 ## Decision
 
-Every install, and `--uninstall`, remove the drop-in and revoke the gids it
-records. The gids come from the drop-in, not from today's spool group, so a
-site that changes the group leaves no old grant behind.
+Every install, and `--uninstall`, revoke the gids the drop-in records and,
+once every revoke has succeeded, remove the drop-in; a drop-in that records
+no gid is left alone. The gids come from the drop-in, not from today's spool
+group, so a site that changes the group leaves no old grant behind.
 
 ## Consequences
 
@@ -153,4 +154,4 @@ Re-measure read:
 > user's and every service's history, with nothing in this tree changed.
 > Weigh that before raising retention to keep Layer 1's records longer.
 
-What holds instead: `[install].journal_readable` is withdrawn and the build refuses it. The spool group reads walk-blocker's records from `layer1-audit.jsonl` in the spool, copied there by `walk-blocker-journal-copy.service` (ADR-0044), and every install revokes the gids a drop-in a previous payload wrote records, then removes the drop-in.
+What holds instead: `[install].journal_readable` is withdrawn and the build refuses it. The spool group reads walk-blocker's records from `layer1-audit.jsonl` in the spool, copied there by `walk-blocker-journal-copy.service` (ADR-0044), and every install revokes the gids a drop-in a previous payload wrote records, then removes the drop-in; a drop-in that records no gid is left alone.
