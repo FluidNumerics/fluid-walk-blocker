@@ -954,7 +954,7 @@ systemd-analyze cat-config systemd/journald.conf | grep -E 'SplitMode|SystemMax|
 journalctl --disk-usage
 journalctl -o short-iso-precise | head -n 1    # the oldest entry you can read
 ls /var/log/journal/*/ | sed -n 's/^user-\([0-9]*\)@.*/\1/p' | sort | uniq -c | sort -rn | head -n 1    # count, uid: the busiest user
-journalctl --file='/var/log/journal/*/user-<uid>*' -o short-iso-precise | head -n 1   # that user's window
+journalctl --file='/var/log/journal/*/user-<uid>[@.]*' -o short-iso-precise | head -n 1   # that user's window
 head -n 1 <spool_dir>/reaper-audit.jsonl       # the oldest row of the trail
 head -n 1 <spool_dir>/layer1-audit.jsonl       # copy_started: where the copy begins
 grep -c '"event": "gap"' <spool_dir>/layer1-audit.jsonl   # 0 when it keeps up with the whole journal
