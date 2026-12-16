@@ -3245,6 +3245,8 @@ def test_uninstall_refuses_rather_than_falling_back_to_the_payload_directory(
     for path in deploy.all_hook_files(args):
         assert path in err, (path, err)
     assert os.path.join(args.prefix, "bin") in err
+    assert "rm -f" not in err, err
+    assert "setfacl" not in err, err
 
 
 @pytest.mark.parametrize("fish, zsh, bash", [
