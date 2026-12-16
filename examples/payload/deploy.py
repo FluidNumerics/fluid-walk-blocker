@@ -988,8 +988,8 @@ def system_preview(args, env=None):
     print("# by the copy's unit, so the %s group reads them there and is"
           % DEFAULT_SPOOL_GROUP)
     print("# granted nothing on the journal (ADR-0044). A drop-in an earlier")
-    print("# deploy left at %s is removed, and the gids it" % dropin)
-    print("# names are revoked under each journal root (ADR-0026).")
+    print("# deploy left at %s has its gids revoked under" % dropin)
+    print("# each journal root, and then it is removed (ADR-0026).")
     print()
     agent_dropin = canonical_prefix(args.managed_settings)
     if AGENT_HOOK_ENABLED:
@@ -3505,19 +3505,22 @@ def journal_step(args, env=None):
 
     Runs on every install. The drop-in records which gids it granted, so
     those are what get revoked, whatever today's spool group is: a node that
-    had the grant loses it at the upgrade (ADR-0044). With no drop-in there
-    is nothing to take back and nothing runs. A hand-set ACL on the journal
-    is neither checked nor removed (ADR-0026).
+    had the grant loses it at the upgrade (ADR-0044). The drop-in is removed
+    after the revokes, so a failed one is retried by the next install. With
+    no gid recorded there is nothing to take back and nothing runs. A
+    hand-set ACL on the journal is neither checked nor removed (ADR-0026).
     """
     dropin = journal_dropin_path(args)
     granted = dropin_gids(dropin)
     if not granted:
         return 0
-    run(["rm", "-f", dropin], dry_run=args.dry_run, env=env)
     for root in JOURNAL_ROOTS:
         if os.path.isdir(root) and not os.path.islink(root):
             run(journal_revoke_command(granted, root),
                 dry_run=args.dry_run, env=env)
+    # Last: run() raised above on a failed revoke, so the drop-in, the only
+    # record of these gids, survives for the next install to retry.
+    run(["rm", "-f", dropin], dry_run=args.dry_run, env=env)
     return 0
 
 
@@ -3942,7 +3945,7 @@ def system_execute(args, env=None):
     # hook off, a plugin an earlier install copied is taken back as well,
     # after the drop-in, so no drop-in is left naming a plugin that is gone.
     # A failure here is reported and ranked, and does not end the run: the
-    # journal step's grant and revoke still run.
+    # journal step's revoke still runs.
     agent_rc = 0
     try:
         agent_step(args, env=env)
@@ -4237,9 +4240,10 @@ def system_uninstall(args, env=None):
                              % agent_dropin)
         if granted:
             sys.stderr.write(
-                "  Then remove %s and revoke the journal read it\n"
-                "  granted (ADR-0026), under each of these roots that exists\n"
-                "  and is not a symlink:\n" % dropin)
+                "  Then revoke the journal read the drop-in %s granted\n"
+                "  (ADR-0026), under each of these roots that exists and is\n"
+                "  not a symlink, and remove the drop-in only after every\n"
+                "  command has succeeded:\n" % dropin)
             for root in JOURNAL_ROOTS:
                 sys.stderr.write("    `%s`\n" % " ".join(
                     shlex.quote(c) for c in journal_revoke_command(granted,
@@ -4346,18 +4350,22 @@ def system_uninstall(args, env=None):
         if run(["rm", "-f", agent_dropin], check=False,
                dry_run=args.dry_run, env=env).returncode != 0:
             failures.append("could not remove %s" % agent_dropin)
-    # Whatever the compiled flag says now: the drop-in records which gids an
-    # earlier deploy granted, and those are what get revoked (ADR-0026).
+    # The drop-in records which gids an earlier payload granted, and those
+    # are what get revoked (ADR-0044). It is removed only after every
+    # revoke has succeeded, so a failed one can be retried.
     if granted:
-        if run(["rm", "-f", dropin], check=False,
-               dry_run=args.dry_run, env=env).returncode != 0:
-            failures.append("could not remove %s" % dropin)
+        revoked = True
         for root in JOURNAL_ROOTS:
             if os.path.isdir(root) and not os.path.islink(root):
                 if run(journal_revoke_command(granted, root), check=False,
                        dry_run=args.dry_run, env=env).returncode != 0:
+                    revoked = False
                     failures.append("could not revoke the journal ACL under "
-                                    "%s" % root)
+                                    "%s; %s is left in place to record the "
+                                    "gids" % (root, dropin))
+        if revoked and run(["rm", "-f", dropin], check=False,
+                           dry_run=args.dry_run, env=env).returncode != 0:
+            failures.append("could not remove %s" % dropin)
     removal = run([TRUSTED_SH, helper, "--uninstall"],
                   capture=False, check=False, dry_run=args.dry_run, env=env)
     for line in hook_preview or ():

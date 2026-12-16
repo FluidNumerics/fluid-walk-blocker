@@ -6657,6 +6657,60 @@ def test_a_live_copy_timer_stops_the_install(tmp_path, monkeypatch):
     assert ["install", "-d", "-m", "0700", args.prefix] not in calls
 
 
+def _failing_setfacl(calls):
+    inner = recording_run(calls)
+
+    def fake(cmd, check=True, capture=True, dry_run=False, env=None):
+        if cmd[0] == "setfacl":
+            calls.append(cmd)
+            if check:
+                raise SystemExit(1)
+            return subprocess.CompletedProcess(cmd, 1, "", "denied")
+        return inner(cmd, check=check, capture=capture, dry_run=dry_run,
+                     env=env)
+    return fake
+
+
+def test_a_failed_revoke_on_install_leaves_the_dropin_to_retry(
+        tmp_path, monkeypatch):
+    """R1.3: the drop-in is the only record of the granted gids. Removed
+    before a revoke that then failed, the next install would find nothing
+    to revoke and the grant would stay. Mutation: remove it first."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls))
+    _journal_tree(tmp_path)
+    args = _args(tmp_path)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            pytest.raises(SystemExit) as exc:
+        deploy.system_execute(args)
+    assert exc.value.code != 0
+    assert any(c[0] == "setfacl" for c in calls)
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert deploy.dropin_gids(_dropin(args)) == {31337}
+
+
+def test_a_failed_revoke_on_uninstall_leaves_the_dropin_and_exits_8(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls))
+    _journal_tree(tmp_path)
+    args = _args(tmp_path, prefix=prefix)
+    _write_old_dropin(args, 31337)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_uninstall(args) == 8
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert os.path.exists(_dropin(args))
+    assert "could not revoke the journal ACL" in err.getvalue()
+
+
 def test_a_copy_timer_that_will_not_arm_is_ranked_not_raised(
         tmp_path, monkeypatch):
     """Layer 2 is already armed; the revoke still runs; the copy's command
