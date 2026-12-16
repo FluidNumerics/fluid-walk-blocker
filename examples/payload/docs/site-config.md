@@ -343,8 +343,8 @@ spool's mode bits, as it reads the trail; a named ACL entry on the spool,
 which the deploy reports, can widen that. The group is granted nothing on
 the journal itself. `[install].journal_readable`, which granted it the whole
 journal, is withdrawn: `validate` refuses a `site.toml` that sets it,
-`true` or `false`, and every deploy removes the drop-in an earlier payload
-wrote under `tmpfiles_dir` and revokes the gids it records.
+`true` or `false`, and every deploy revokes the gids a drop-in an earlier
+payload wrote under `tmpfiles_dir` records, then removes the drop-in.
 
 1. Measure the retention on a busy day, as root, for the user with the
    most archived journal files, whose own file rotates fastest:

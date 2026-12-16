@@ -106,9 +106,10 @@ the unit pair with the others.
 
 `[install].journal_readable` is withdrawn, and the build refuses a
 `site.toml` that sets it. `deploy.py` keeps the removal half of ADR-0026 on
-every install, not only on `--uninstall`: a drop-in a previous payload
-wrote is removed, and the gids it records are revoked, so a node that had
-the grant loses it at the upgrade. Exit `10` is retired.
+every install, not only on `--uninstall`: the gids a drop-in a previous
+payload wrote records are revoked, and the drop-in is removed only after
+every revoke has succeeded, so a node that had the grant loses it at the
+upgrade and a failed revoke is retried. Exit `10` is retired.
 
 ## Consequences
 

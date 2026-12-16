@@ -402,11 +402,23 @@ account (ADR-0004):
 - no journal grant. A payload built before ADR-0044 could write
   `walk-blocker-journal.conf` under `[install].tmpfiles_dir`, a `tmpfiles.d`
   drop-in granting the spool group read on the whole journal (ADR-0026).
-  Every deploy now removes that drop-in, after the timers are armed, and
-  revokes with `setfacl -R -P -x` under `/var/log/journal` and
-  `/run/log/journal` every gid it records, today's spool group included.
-  `--uninstall` does the same. A hand-set ACL on the journal is neither
-  checked nor removed;
+  Every deploy reads the gids such a drop-in records, revokes each with
+  `setfacl -R -P -x` under `/var/log/journal` and `/run/log/journal`
+  (today's spool group included, when the drop-in names it), and only then
+  removes the drop-in, so a revoke that fails leaves it in place for the
+  next install to retry. A drop-in that records no gid is left alone and no
+  command runs. `--uninstall` does the same. A hand-set ACL on the journal
+  is neither checked nor removed;
+- before deploying to a node that carries an earlier payload, list which
+  accounts in the spool group read the journal, because the install
+  revokes that read on the whole journal and a reader that relied on it
+  fails with permission denied. Right after the install, run
+  `systemctl start walk-blocker-journal-copy.service` and confirm a
+  `copy_started` row in `layer1-audit.jsonl`, because the copy timer's
+  first run waits for its next calendar slot and the revoke does not. The
+  revoke is a recursive `setfacl` over `/var/log/journal` and
+  `/run/log/journal`; its duration grows with the journal's size. A failed
+  revoke leaves the drop-in in place and the next install retries it;
 - when `[agent_hook].enabled` is on, the Claude Code plugin under
   `<prefix>/agent` and a managed-settings drop-in at
   `[agent_hook].managed_settings` (ADR-0036), written root-owned 0644 after
@@ -1119,6 +1131,15 @@ As root, on the node, from the payload the install was run from:
 ```sh
 python3 walk-blocker-payload/deploy.py --uninstall
 ```
+
+To go back to a payload built before the journal copy existed, run this
+payload's `--uninstall` first, then install the older one. The older
+payload does not know the copy's service and timer: it leaves them enabled,
+and root keeps running `journal_copy.py` out of a prefix the older install
+replaces. If the older site configuration still sets
+`[install].journal_readable`, installing it grants the spool group read on
+the whole journal again. `layer1-audit.jsonl` and `layer1-copy.state` stay
+in the spool after the uninstall.
 
 `deploy.py` is not under `<prefix>`: the installer is not part of what it
 installs. Use the payload the install came from, or a rebuild of the same
