@@ -163,10 +163,11 @@ def oldest_entry_usec(journalctl, deadline):
 def read_entries(journalctl, cursor, deadline):
     """Every walk-blocker entry after `cursor` (all of them when it is None),
     oldest first, as parsed JSON objects."""
-    # Every field of each entry comes back; entry_row() keeps `_UID`,
-    # `_PID`, `__REALTIME_TIMESTAMP`, `__CURSOR` and `MESSAGE` and drops the
-    # rest, which includes fields a caller chose to send.
-    cmd = [journalctl, "-q", "--no-pager", "-o", "json",
+    # --all, because without it journalctl prints any field over 4096 bytes
+    # as null, and a shim record can be up to 8 KiB. entry_row() keeps
+    # `_UID`, `_PID`, `__REALTIME_TIMESTAMP`, `__CURSOR` and `MESSAGE` and
+    # drops the rest, which includes fields a caller chose to send.
+    cmd = [journalctl, "-q", "--no-pager", "--all", "-o", "json",
            "SYSLOG_IDENTIFIER=" + IDENTIFIER]
     if cursor:
         cmd.append("--after-cursor=" + cursor)

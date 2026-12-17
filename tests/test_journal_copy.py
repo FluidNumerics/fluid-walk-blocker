@@ -98,6 +98,11 @@ class FakeJournal(object):
                     rows = rows[cursors.index(after[0]) + 1:] \\
                         if after[0] in cursors else rows
                 for r in rows:
+                    if "--all" not in args and "-a" not in args:
+                        # journalctl prints a field of 4096 bytes or more
+                        # as null unless --all is given.
+                        r = dict((k, None if len(v.encode()) >= 4096 else v)
+                                 for k, v in r.items())
                     print(json.dumps(r))
                 ''' % (str(self.data), str(self.argv_log))))
         os.chmod(self.path, 0o755)
@@ -235,6 +240,19 @@ def test_a_message_that_is_not_one_json_object_is_kept_unparsed(
     row = _rows(spool)[-1]
     assert row["unparsed"] is True and "record" not in row
     assert row["message"] == (message if expected is None else expected)
+
+
+def test_a_record_over_4096_bytes_is_copied_whole(jc, spool, journal):
+    """journalctl prints a field over 4096 bytes as null without --all, and
+    a shim record can run to 8 KiB."""
+    record = {"action": "refused", "tool": "find", "pad": "x" * 5000}
+    message = json.dumps(record)
+    assert len(message) >= 4096
+    journal.set([_entry(1, message=message)])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert "unparsed" not in row, row
+    assert row["record"] == record
 
 
 def test_the_oldest_entry_read_stops_at_the_first_line(jc, tmp_path):
