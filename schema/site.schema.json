@@ -233,7 +233,7 @@
             "/usr/local/lib/tmpfiles.d"
           ],
           "default": "/etc/tmpfiles.d",
-          "description": "The tmpfiles.d directory a payload built before ADR-0044 wrote its journal ACL drop-in to. Only the two administrator-owned locations are permitted. Still read, because every deploy revokes the read a previous one's drop-in granted and then removes the drop-in (ADR-0044)."
+          "description": "The tmpfiles.d directory a payload built before ADR-0044 wrote its journal ACL drop-in to. Only the two administrator-owned locations are permitted. Still read, because every deploy revokes the read that a previous payload's drop-in recorded (ADR-0044)."
         },
         "staging_parent": {
           "$ref": "#/$defs/sink_path",
