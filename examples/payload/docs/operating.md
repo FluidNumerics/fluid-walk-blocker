@@ -407,8 +407,9 @@ account (ADR-0004):
   (today's spool group included, when the drop-in names it), and only then
   removes the drop-in, so a revoke that fails leaves it in place for the
   next install to retry. A drop-in that records no gid is left alone and no
-  command runs. `--uninstall` does the same. A hand-set ACL on the journal
-  is neither checked nor removed;
+  command runs. `--uninstall` does the same. The revoke removes every ACL
+  entry for a recorded gid, including one set by hand; an entry for any
+  other gid is neither checked nor removed;
 - before deploying to a node that carries an earlier payload, list which
   accounts in the spool group read the journal, because the install
   revokes that read on the whole journal and a reader that relied on it

@@ -56,8 +56,8 @@ group, so a site that changes the group leaves no old grant behind.
 
 ## Consequences
 
-- **Hand-set ACL entries on the journal are left alone.** The revoke removes
-  only gids the drop-in names. Other named entries, including any a site
+- **The revoke is by gid; entries for any other gid are left alone.** The
+  revoke removes only gids the drop-in names. Other named entries, including any a site
   set by hand, are neither checked nor removed. So the drop-in is not
   necessarily the only read path to the journal: who reads it is answered by
   `getfacl` on the journal directories, not by this record's grant alone.

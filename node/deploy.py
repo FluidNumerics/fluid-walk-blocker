@@ -3508,8 +3508,10 @@ def journal_step(args, env=None):
     those are what get revoked, whatever today's spool group is: a node that
     had the grant loses it at the upgrade (ADR-0044). The drop-in is removed
     after the revokes, so a failed one is retried by the next install. With
-    no gid recorded there is nothing to take back and nothing runs. A
-    hand-set ACL on the journal is neither checked nor removed (ADR-0026).
+    no gid recorded there is nothing to take back and nothing runs. The
+    revoke removes every ACL entry for a recorded gid, whoever set it; an
+    entry for any other gid, set by hand, is neither checked nor removed
+    (ADR-0026).
     """
     dropin = journal_dropin_path(args)
     granted = dropin_gids(dropin)
