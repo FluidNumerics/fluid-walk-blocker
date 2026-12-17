@@ -344,7 +344,9 @@ which the deploy reports, can widen that. The group is granted nothing on
 the journal itself. `[install].journal_readable`, which granted it the whole
 journal, is withdrawn: `validate` refuses a `site.toml` that sets it,
 `true` or `false`, and every deploy revokes the gids a drop-in an earlier
-payload wrote under `tmpfiles_dir` records, then removes the drop-in.
+payload wrote under `tmpfiles_dir` records, and removes the drop-in only
+once every revoke has succeeded; a drop-in that records no gid is left
+alone.
 
 1. Measure the retention on a busy day, as root, for the user with the
    most archived journal files, whose own file rotates fastest:
