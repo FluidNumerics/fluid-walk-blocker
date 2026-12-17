@@ -378,8 +378,8 @@ alone.
 
 Re-measure when journald's settings or the node's user count change. Any
 `"event": "gap"` row after the `"event": "copy_started"` row in
-`layer1-audit.jsonl` says the copy fires too seldom even for the whole
-journal.
+`layer1-audit.jsonl` says a run read too late for the whole journal: the
+copy fires too seldom, or runs failed and saved nothing.
 
 ## Decide whether the agent hook ships, and to which hosts
 

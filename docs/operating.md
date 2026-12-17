@@ -777,8 +777,9 @@ Three habits when reading it:
   held, so the copy covers nothing before it. A `"event": "gap"` row says
   the journal's oldest entry was newer than the time the previous run read
   through, so records in between may be missing — not that any were. Any
-  `gap` after `copy_started` says the timer fires too seldom for this
-  node's retention (§10). It detects only rotation of the whole journal:
+  `gap` after `copy_started` says a run read too late for this node's
+  retention: the timer fires too seldom, or runs failed (exit 2 or 4) and
+  saved nothing (§10). It detects only rotation of the whole journal:
   under `SplitMode=uid` a busy user's own file can rotate records away while
   another file still holds an older entry, and no row is written, so no
   `gap` row does not prove nothing was lost.

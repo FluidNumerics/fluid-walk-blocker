@@ -591,7 +591,8 @@ Description=walk-blocker journal copy on {display_name}
 # Chosen at the site against the node's journal retention and its live
 # schedule: at least twice within the shortest retention window measured,
 # and never in the reaper's slot (ADR-0044). A `gap` row in the copy says
-# this fires too seldom for the node.
+# a run read too late for the node: this fires too seldom, or runs failed
+# and saved nothing.
 OnCalendar={slot}
 RandomizedDelaySec={randomized_delay}
 AccuracySec={accuracy}
