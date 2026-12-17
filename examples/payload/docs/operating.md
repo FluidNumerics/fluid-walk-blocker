@@ -765,9 +765,13 @@ Three habits when reading it:
   as in the journal. Its `uid` is still the forger's, stamped by journald
   from the socket; the record's own fields are the caller's claim. Rows with
   `uid` 0 are the relink's.
-- **Dedup on `cursor`.** A copy interrupted between its write and its saved
-  position copies the same entries again on the next run, so rows can
-  repeat. They never vanish silently.
+- **Dedup on `cursor`, and skip a line that does not parse.** A copy
+  interrupted between its write and its saved position copies the same
+  entries again on the next run, so rows can repeat. A short write (a full
+  spool, or a crash before the sync) can also leave a partial row; the next
+  run starts its rows on a new line, so the partial row sits alone on its
+  line, and every row of that batch is copied again after it. Read line by
+  line and skip a line that is not JSON.
 - **Read the coverage rows first.** The first run writes one
   `"event": "copy_started"` row naming the oldest entry the journal still
   held, so the copy covers nothing before it. A `"event": "gap"` row says
