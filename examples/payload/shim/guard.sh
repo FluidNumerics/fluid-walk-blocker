@@ -3106,7 +3106,7 @@ fi
 
     printf '\nThis guard is advisory: /usr/bin/%s bypasses it. Set WALK_BLOCKER_UNSCOPED=1 to\n' "$sg_tool"
     printf 'override this refusal; refusals and overrides are recorded in the journal:\n'
-    printf '    journalctl -t walk-blocker -o json\n'
+    printf '    journalctl -t walk-blocker --all -o json\n'
     printf 'where _UID is stamped by journald from the socket, not taken from\n'
     printf 'the environment being audited.\n'
     # The page every user on the node can read, rendered from this site's

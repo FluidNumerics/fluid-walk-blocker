@@ -738,7 +738,7 @@ Four habits when reading it:
 because a monitored account cannot append to a root-owned file:
 
 ```sh
-journalctl -t walk-blocker -o json
+journalctl -t walk-blocker --all -o json
 ```
 
 **The copy**, `<spool_dir>/layer1-audit.jsonl`, is where Layer 1's records
