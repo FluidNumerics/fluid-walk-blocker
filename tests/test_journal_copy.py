@@ -330,6 +330,19 @@ def test_a_byte_array_message_past_the_bound_is_still_cut(jc, spool, journal):
     assert row["message"] == "\ufffd" * jc.MESSAGE_MAX_BYTES
 
 
+def test_a_byte_array_message_is_cut_on_bytes_not_characters(
+        jc, spool, journal):
+    """9001 raw bytes that decode to 3001 characters: a cap that counted
+    decoded characters would keep it whole."""
+    raw = "\u20ac".encode("utf-8") * 3000 + b"\xff"
+    assert len(raw) == 9001
+    assert len(raw.decode("utf-8", "replace")) == 3001
+    journal.set([_entry(1, message=list(raw))])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["unparsed"] is True and row["message_truncated"] is True
+
+
 def test_a_message_at_the_shims_bound_is_copied_whole(jc, spool, journal):
     record = {"action": "refused", "pad": ""}
     record["pad"] = "x" * (jc.MESSAGE_MAX_BYTES - len(json.dumps(record)))
