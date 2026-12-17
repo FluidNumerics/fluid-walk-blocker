@@ -34,7 +34,7 @@ cursor it saved last time and appends one row per entry to
                true beside `unparsed` when `MESSAGE` ran past the shim's own
                8 KiB bound and only its first MESSAGE_MAX_BYTES were kept
 
-Two rows say what span the file covers: `copy_started` on the first run (or
+Three rows say what span the file covers: `copy_started` on the first run (or
 after a state file that could not be read), naming the oldest entry the
 journal still held, and `gap` when the journal's oldest entry is newer than
 the time the last run read through, so entries in between may have rotated
@@ -42,7 +42,11 @@ away uncopied. A `gap` says records may be missing, never that any were.
 The oldest entry is the whole merged journal's, so a `gap` row detects only
 whole-journal rotation: under `SplitMode=uid` one user's file can rotate
 records away while another file still holds an older entry, and no row is
-written (ADR-0044).
+written (ADR-0044). And `discarded`, which opens the file after a rotation
+that deleted the older generation, naming the first and last `ts` that
+generation held: any account can log under the tag, so a flood can push
+records out of both generations, and the loss is written down rather than
+read as silence.
 
 The file is written as the reaper writes the trail: through a checked spool
 descriptor, `O_NOFOLLOW`, only into a spool that carries its marker when run
@@ -108,6 +112,10 @@ IDENTIFIER = "walk-blocker"
 # a test pins this against the shim (ADR-0044).
 MESSAGE_MAX_BYTES = 8192
 
+
+# How much of each end of a generation the `discarded` row reads to find its
+# first and last `ts`: past the longest row, a cut MESSAGE escaped.
+SPAN_READ_BYTES = 256 * 1024
 
 # Entries written and their position saved together. A batch bounds the
 # memory a run holds and the work a failure part-way through can lose.
@@ -363,18 +371,64 @@ def load_state(fd):
     return state, None
 
 
+def _first_ts(lines):
+    for line in lines:
+        try:
+            row = json.loads(line.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            continue
+        if isinstance(row, dict) and isinstance(row.get("ts"), str):
+            return row["ts"]
+    return None
+
+
+def generation_span(fd, name):
+    """(first ts, last ts) of the rows in the generation `name`, read through
+    the spool's descriptor without following a link; None when there is no
+    such file. Either time is None when it cannot be read: a loss is still
+    recorded when its extent is unknown."""
+    try:
+        entry = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                        | os.O_CLOEXEC, dir_fd=fd)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return (None, None)
+    try:
+        info = os.fstat(entry)
+        if not S_ISREG(info.st_mode):
+            return (None, None)
+        head = os.pread(entry, SPAN_READ_BYTES, 0)
+        tail = os.pread(entry, SPAN_READ_BYTES,
+                        max(0, info.st_size - SPAN_READ_BYTES))
+    except OSError:
+        return (None, None)
+    finally:
+        os.close(entry)
+    # A line cut by either window does not parse and is skipped.
+    return (_first_ts(head.split(b"\n")),
+            _first_ts(reversed(tail.split(b"\n"))))
+
+
 def append_rows(fd, rows):
     """Append `rows` to the copy through the spool's descriptor, rotating it
-    first when it has reached AUDIT_MAX_BYTES, and sync them. Raises
-    reaper.SpoolUnfit or OSError; the caller saves no position after
-    these rows then."""
+    first when it has reached AUDIT_MAX_BYTES, and sync them. A rotation
+    that deletes the older generation opens the new file with a `discarded`
+    row naming that generation's span. Raises reaper.SpoolUnfit or OSError;
+    the caller saves no position after these rows then."""
     if not rows:
         return
     try:
         info = os.stat(COPY_NAME, dir_fd=fd, follow_symlinks=False)
         if S_ISREG(info.st_mode) and info.st_size >= reaper.AUDIT_MAX_BYTES:
+            # Read before the rename, which deletes it.
+            span = generation_span(fd, COPY_NAME + ".1")
             os.replace(COPY_NAME, COPY_NAME + ".1", src_dir_fd=fd,
                        dst_dir_fd=fd)
+            if span is not None:
+                rows = [{"event": "discarded", "ts": iso_usec(now_usec()),
+                         "discarded_first_ts": span[0],
+                         "discarded_last_ts": span[1]}] + list(rows)
     except FileNotFoundError:
         pass
     entry = os.open(COPY_NAME, os.O_RDWR | os.O_APPEND | os.O_CREAT

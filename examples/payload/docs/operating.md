@@ -782,7 +782,12 @@ Three habits when reading it:
   (§10). It detects only rotation of the whole journal: under
   `SplitMode=uid` a busy user's own file can rotate records away while
   another file still holds an older entry, and no row is written, so no
-  `gap` row does not prove nothing was lost.
+  `gap` row does not prove nothing was lost. A `"event": "discarded"` row
+  opens the file after a rotation that deleted the older generation,
+  `layer1-audit.jsonl.1`, and names the first and last `ts` that
+  generation held (`null` where they could not be read): the records
+  between them are gone from the spool. Any account can log under the
+  tag, so a flood can force such a rotation.
 
 The copy unit's own exit codes are `0` (copied, or nothing new, or stopped
 at `journal_copy_timeout_s` with what it read copied), `2` (the journal
@@ -900,7 +905,8 @@ a standing uncovered mount (ADR-0030) and standing coverage drift
 means only that nothing changed in it, not that nothing is uncovered or
 unlinked. Read `<spool_dir>/uncovered-mounts.state` and
 `<spool_dir>/linked-names.state` for the current sets. In the copy, quiet
-means quiet since its `copy_started` row, less any span a `gap` row names.
+means quiet since its `copy_started` row, less any span a `gap` or
+`discarded` row names.
 **What it does not mean** is that no unbounded walk ran. Every Layer 1
 bypass — an absolute path, a private `PATH`, a container, a batch script, a
 shell function, a second-level shell, a session that started before the

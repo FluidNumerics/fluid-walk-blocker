@@ -2,6 +2,7 @@
 
 **Status:** accepted, 2026-12-15
 The Decision's sentence on a `MESSAGE` past the shim's bound was added when issue #329 was decided, replacing nothing. Nothing moved.
+The Decision's sentence on a rotation that deletes a generation was added when issue #326 was decided, replacing nothing. Nothing moved.
 The Decision's account of a run that fails or times out, with the Consequences bullet on a stalled journal, was amended when issue #328 was decided: the copy reads in batches and keeps every entry it read, so a backlog larger than one run's read is copied across runs. The wording it replaced is recorded under "Superseded wording" below.
 **Narrows:** ADR-0026, "`[install].journal_readable` (default off) grants `[install].spool_group` read on the systemd journal."
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0044 — see `docs/evidence.md`
@@ -108,7 +109,11 @@ nothing.
 The file is written as the trail is: relative to the spool's descriptor,
 `O_NOFOLLOW`, only when the spool carries its marker (ADR-0025), `0640`,
 with the group taken from the spool's setgid bit. It rotates to one `.1`
-generation at `[reaper].audit_max_bytes`. Its exit codes are `0` (copied,
+generation at `[reaper].audit_max_bytes`. Any account can log under the
+tag, so a flood can rotate records out of both generations: a rotation
+that deletes the older generation opens the new file with a `discarded`
+row naming the first and last `ts` that generation held, so the loss is
+written down, as a `gap` is. Its exit codes are `0` (copied,
 or nothing new, or stopped at the time limit with what it read copied),
 `2` (the journal could not be read, or the read timed out before any entry
 arrived), and `4` (UNRECORDED: the spool failed its check or a write into

@@ -520,6 +520,51 @@ def test_the_copy_rotates_at_the_trails_bound(jc, spool, journal, monkeypatch):
     assert len(_rows(spool, "layer1-audit.jsonl.1")) == 2
 
 
+def test_a_rotation_that_deletes_a_generation_writes_down_its_span(
+        jc, spool, journal, monkeypatch):
+    """#326: any account can log under the tag, so a flood can rotate
+    earlier records out of both generations. The rotation that deletes the
+    older one now names what it held."""
+    monkeypatch.setattr(jc.reaper, "AUDIT_MAX_BYTES", 200)
+    journal.set([_entry(1)])
+    assert _run(jc, spool, journal)[0] == 0
+    journal.set([_entry(1), _entry(2)])
+    assert _run(jc, spool, journal)[0] == 0, "the first rotation: no .1 yet"
+    journal.set([_entry(n) for n in (1, 2, 3)])
+    assert _run(jc, spool, journal)[0] == 0, "under the bound again"
+    assert not any(r.get("event") == "discarded" for r in _rows(spool))
+    doomed = _rows(spool, "layer1-audit.jsonl.1")
+    assert len(doomed) == 2
+    journal.set([_entry(n) for n in (1, 2, 3, 4)])
+    assert _run(jc, spool, journal)[0] == 0
+    first = _rows(spool)[0]
+    assert first["event"] == "discarded"
+    assert first["discarded_first_ts"] == doomed[0]["ts"]
+    assert first["discarded_last_ts"] == doomed[-1]["ts"]
+    assert first["discarded_first_ts"] != first["discarded_last_ts"]
+    assert _rows(spool)[1]["cursor"] == "s=abc;i=4"
+
+
+def test_a_generation_that_cannot_be_read_is_still_written_down(jc, spool):
+    """The loss is recorded when its extent is unknown."""
+    with open(os.path.join(spool, "layer1-audit.jsonl.1"), "w") as fh:
+        fh.write("not a row\n")
+    with open(os.path.join(spool, "layer1-audit.jsonl"), "w") as fh:
+        fh.write("x" * 300 + "\n")
+    fd = os.open(spool, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        jc.reaper.AUDIT_MAX_BYTES, old = 200, jc.reaper.AUDIT_MAX_BYTES
+        try:
+            jc.append_rows(fd, [{"cursor": "s=abc;i=9"}])
+        finally:
+            jc.reaper.AUDIT_MAX_BYTES = old
+    finally:
+        os.close(fd)
+    first = _rows(spool)[0]
+    assert (first["event"], first["discarded_first_ts"],
+            first["discarded_last_ts"]) == ("discarded", None, None)
+
+
 def test_the_copy_and_its_state_are_0640(jc, spool, journal):
     """Root and the spool group, by the mode bits, like the trail. The
     umask is widened to show the mode is set, not inherited."""
