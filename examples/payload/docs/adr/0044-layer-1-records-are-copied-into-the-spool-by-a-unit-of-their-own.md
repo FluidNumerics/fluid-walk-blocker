@@ -130,7 +130,7 @@ upgrade and a failed revoke is retried. Exit `10` is retired.
   still the forger's, stamped by journald from the socket. A reader trusts
   the row's `uid` and treats the record's own fields as the caller's
   claim. Rows with `uid` 0 are root's: the relink's records.
-- **Rows can repeat, never vanish silently.** A crash between the sync of
+- **Rows can repeat after a crash.** A crash between the sync of
   the rows and the rename of the state file copies the same entries again
   on the next run. Each row carries its `cursor`, so a reader dedups on it.
 - **The spool group reads less than before.** It loses every other
@@ -144,10 +144,11 @@ upgrade and a failed revoke is retried. Exit `10` is retired.
   (ADR-0026's "a reader proves access by reading") now reads
   `layer1-audit.jsonl`, and its `copy_started` and `gap` rows say what span
   the file covers.
-- **The upgrade revokes, and nothing else does.** A node that had the grant
-  keeps it until a payload built under this record is deployed. Hand-set
-  ACL entries on the journal are still neither checked nor removed
-  (ADR-0026).
+- **A deploy of this payload revokes; nothing else does.** A node that had
+  the grant keeps it until a payload built under this record is installed
+  or uninstalled. A hand-set entry for a gid the drop-in names goes with
+  the revoke; entries for any other gid are still neither checked nor
+  removed (ADR-0026).
 - **Two more units.** The deploy's install, uninstall and `--verify` each
   handle the pair, and the dry run names them.
 
