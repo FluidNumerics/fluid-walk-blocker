@@ -409,7 +409,7 @@
         "journalctl": {
           "$ref": "#/$defs/sink_path",
           "default": "/usr/bin/journalctl",
-          "description": "What the root-run journal copy reads Layer 1's records with (ADR-0044). Must accept `-q`, `--no-pager`, `-o json`, a `SYSLOG_IDENTIFIER=` match and `--after-cursor=`."
+          "description": "What the root-run journal copy reads Layer 1's records with (ADR-0044). Must accept `-q`, `--no-pager`, `--all`, `-o json`, a `SYSLOG_IDENTIFIER=` match and `--after-cursor=`."
         },
         "bfs": {
           "$ref": "#/$defs/sink_path",
