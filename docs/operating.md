@@ -771,7 +771,10 @@ Three habits when reading it:
   spool, or a crash before the sync) can also leave a partial row; the next
   run starts its rows on a new line, so the partial row sits alone on its
   line, and every row of that batch is copied again after it. Read line by
-  line and skip a line that is not JSON.
+  line and skip a line that is not JSON. A coverage row carries no
+  `cursor`: a run whose rows were written but whose position was not saved
+  writes its `copy_started` or `gap` row again on the next run, so two
+  such rows naming the same times are one event.
 - **Read the coverage rows first.** The first run writes one
   `"event": "copy_started"` row naming the oldest entry the journal still
   held, so the copy covers nothing before it. A `"event": "gap"` row says
