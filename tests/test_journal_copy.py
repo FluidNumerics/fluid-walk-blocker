@@ -64,7 +64,9 @@ def _entry(n, uid=1000, message=None, usec=None):
 class FakeJournal(object):
     """A journalctl stand-in. `entries` are the walk-blocker entries,
     oldest first; `oldest_usec` is the oldest entry of any kind (None for an
-    empty journal). `fail` makes every call exit 1; `sleep` makes it hang."""
+    empty journal). `fail` makes every call exit 1; `sleep` makes it hang.
+    `stall_after` hangs the record read after printing that many entries;
+    `fail_after` makes it exit 1 after printing all of them."""
 
     def __init__(self, tmp_path):
         self.dir = tmp_path / "fakejournal"
@@ -97,21 +99,31 @@ class FakeJournal(object):
                     cursors = [r["__CURSOR"] for r in rows]
                     rows = rows[cursors.index(after[0]) + 1:] \\
                         if after[0] in cursors else rows
-                for r in rows:
+                for i, r in enumerate(rows):
+                    if i == data.get("stall_after"):
+                        sys.stdout.flush()
+                        time.sleep(30)
                     if "--all" not in args and "-a" not in args:
                         # journalctl prints a field of 4096 bytes or more
                         # as null unless --all is given.
                         r = dict((k, None if len(v.encode()) >= 4096 else v)
                                  for k, v in r.items())
                     print(json.dumps(r))
+                if data.get("fail_after"):
+                    sys.stdout.flush()
+                    sys.stderr.write("Failed to read journal\\n")
+                    sys.exit(1)
                 ''' % (str(self.data), str(self.argv_log))))
         os.chmod(self.path, 0o755)
         self.set([], oldest_usec=_at(1764))
 
-    def set(self, entries, oldest_usec=_at(1764), fail=False, sleep=0):
+    def set(self, entries, oldest_usec=_at(1764), fail=False, sleep=0,
+            stall_after=None, fail_after=False):
         with open(self.data, "w") as fh:
             json.dump({"entries": entries, "oldest_usec": oldest_usec,
-                       "fail": fail, "sleep": sleep}, fh)
+                       "fail": fail, "sleep": sleep,
+                       "stall_after": stall_after,
+                       "fail_after": fail_after}, fh)
 
     def calls(self):
         if not self.argv_log.exists():
@@ -396,6 +408,58 @@ def test_a_read_past_its_bound_is_exit_2_and_saves_nothing(jc, spool, journal):
     assert code == 2 and "timed out" in err
     assert _rows(spool) == []
     assert not os.path.exists(os.path.join(spool, "layer1-copy.state"))
+
+
+def test_a_backlog_past_the_deadline_is_copied_across_runs(
+        jc, spool, journal):
+    """#328: a read that outlasted --timeout saved nothing, so a backlog too
+    large for one run stalled every run. The run now keeps what it read,
+    and the next reads on from there."""
+    entries = [_entry(n) for n in range(1, 6)]
+    journal.set(entries, stall_after=3)
+    code, out, err = _run(jc, spool, journal, timeout=2)
+    assert (code, err) == (0, "")
+    assert "3 record(s) copied" in out and "stopped at the time limit" in out
+    assert [r["cursor"] for r in _rows(spool) if "cursor" in r] == [
+        "s=abc;i=1", "s=abc;i=2", "s=abc;i=3"]
+    state = _state(spool)
+    assert state["cursor"] == "s=abc;i=3"
+    assert state["checked_through"] == _at(1765, 3), \
+        "read through the last entry copied, not the run's start"
+    journal.set(entries)
+    assert _run(jc, spool, journal)[0] == 0
+    assert [r["cursor"] for r in _rows(spool) if "cursor" in r] == [
+        "s=abc;i=%d" % n for n in range(1, 6)], "no repeat, nothing skipped"
+
+
+def test_a_read_that_fails_part_way_keeps_what_it_read(jc, spool, journal):
+    journal.set([_entry(1), _entry(2)], fail_after=True)
+    code, _out, err = _run(jc, spool, journal)
+    assert code == 2 and "exited 1" in err
+    assert "2 record(s) were copied before it" in err
+    assert _state(spool)["cursor"] == "s=abc;i=2"
+    assert [r["cursor"] for r in _rows(spool) if "cursor" in r] == [
+        "s=abc;i=1", "s=abc;i=2"]
+
+
+def test_each_batch_is_written_and_its_position_saved(
+        jc, spool, journal, monkeypatch):
+    """A batch bounds what a run holds in memory: rows are written, and the
+    position saved after them, every BATCH_ENTRIES entries."""
+    monkeypatch.setattr(jc, "BATCH_ENTRIES", 2)
+    saved = []
+    real = jc.save_state
+
+    def save_state(fd, state):
+        saved.append(state["cursor"])
+        real(fd, state)
+
+    monkeypatch.setattr(jc, "save_state", save_state)
+    journal.set([_entry(n) for n in range(1, 6)])
+    code, out, _err = _run(jc, spool, journal)
+    assert code == 0 and "5 record(s) copied" in out
+    assert saved == ["s=abc;i=2", "s=abc;i=4", "s=abc;i=5"]
+    assert sum(1 for r in _rows(spool) if r.get("event")) == 1
 
 
 def test_a_missing_journalctl_is_exit_2(jc, spool, journal, tmp_path):

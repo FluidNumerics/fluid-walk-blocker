@@ -784,10 +784,13 @@ Three habits when reading it:
   another file still holds an older entry, and no row is written, so no
   `gap` row does not prove nothing was lost.
 
-The copy unit's own exit codes are `0` (copied, or nothing new), `2` (the
-journal could not be read, or the read timed out) and `4` (UNRECORDED: the
-spool failed its check or a write into it failed). Neither failure saves a
-position, so the next run starts from the same place.
+The copy unit's own exit codes are `0` (copied, or nothing new, or stopped
+at `journal_copy_timeout_s` with what it read copied), `2` (the journal
+could not be read, or the read timed out before any entry arrived) and `4`
+(UNRECORDED: the spool failed its check or a write into it failed). A run
+writes its rows and saves its position in batches of 1000 entries, so a
+failure part-way keeps every batch written before it, and a failed read
+keeps every entry it read; the next run starts after the last one saved.
 
 It carries three kinds of record:
 

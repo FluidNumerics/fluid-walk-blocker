@@ -2,6 +2,7 @@
 
 **Status:** accepted, 2026-12-15
 The Decision's sentence on a `MESSAGE` past the shim's bound was added when issue #329 was decided, replacing nothing. Nothing moved.
+The Decision's account of a run that fails or times out, with the Consequences bullet on a stalled journal, was amended when issue #328 was decided: the copy reads in batches and keeps every entry it read, so a backlog larger than one run's read is copied across runs. The wording it replaced is recorded under "Superseded wording" below.
 **Narrows:** ADR-0026, "`[install].journal_readable` (default off) grants `[install].spool_group` read on the systemd journal."
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0044 — see `docs/evidence.md`
 
@@ -95,16 +96,23 @@ both times before it copies. That entry is the oldest of the whole merged
 journal, so the row detects rotation of the whole journal only: under
 `SplitMode=uid` one user's file can rotate walk-blocker's records away while
 another file still holds an older entry, and no `gap` row is written. The first run appends a `copy_started` row
-naming the oldest entry it could read. A run that fails or times out saves
-nothing, so the next run starts from the same position.
+naming the oldest entry it could read. The copy reads journalctl's output
+as it arrives and writes it in batches, each followed by the saved
+position. At `journal_copy_timeout_s` a run stops reading, writes the
+entries it read and saves its position after the last of them, so the
+next run reads on from there and a backlog larger than one run's read is
+copied across runs. A run that fails keeps every entry it read before the
+failure; one that fails or times out before any entry arrives saves
+nothing.
 
 The file is written as the trail is: relative to the spool's descriptor,
 `O_NOFOLLOW`, only when the spool carries its marker (ADR-0025), `0640`,
 with the group taken from the spool's setgid bit. It rotates to one `.1`
 generation at `[reaper].audit_max_bytes`. Its exit codes are `0` (copied,
-or nothing new), `2` (the journal could not be read, or the read timed out;
-nothing saved), and `4` (UNRECORDED: the spool failed its check or a write
-into it failed; nothing saved). `deploy.py` installs, removes and verifies
+or nothing new, or stopped at the time limit with what it read copied),
+`2` (the journal could not be read, or the read timed out before any entry
+arrived), and `4` (UNRECORDED: the spool failed its check or a write into
+it failed; the position stays after the last batch written). `deploy.py` installs, removes and verifies
 the unit pair with the others.
 
 `[install].journal_readable` is withdrawn, and the build refuses a
@@ -124,9 +132,10 @@ upgrade and a failed revoke is retried. Exit `10` is retired.
   busiest user's file window, not the whole journal's. A `gap` says records
   in that interval may be missing, not that any were.
 - **A stalled journal stalls only the copy.** The reaper's unit never
-  waits on it. A copy that times out leaves its position where it was, and
-  the next run covers the interval, or records a `gap` if the journal
-  rotated past it first.
+  waits on it. A copy that times out keeps what it read and leaves its
+  position after it, and the next run covers the rest, or records a `gap`
+  if the journal rotated past it first. A large backlog takes more runs,
+  not a larger read: one run holds at most a batch of rows.
 - **The authority for who logged a record is `_UID`, never the record.**
   Any account can run `logger -t walk-blocker` with any text, so a forged
   `refused` row is possible, in the copy as in the journal. Its `uid` is
@@ -179,3 +188,28 @@ journal; its absence does not prove the busiest user's file kept up.
 - `[install].tmpfiles_dir`: still read, to remove a drop-in a previous
   payload wrote
 - `[install].spool_group`: reads the copy
+
+## Superseded wording
+
+Amended when issue #328 was decided. The Decision above read:
+
+> A run that fails or times out saves
+> nothing, so the next run starts from the same position.
+
+and
+
+> Its exit codes are `0` (copied,
+> or nothing new), `2` (the journal could not be read, or the read timed out;
+> nothing saved), and `4` (UNRECORDED: the spool failed its check or a write
+> into it failed; nothing saved).
+
+The Consequences above read:
+
+> - **A stalled journal stalls only the copy.** The reaper's unit never
+>   waits on it. A copy that times out leaves its position where it was, and
+>   the next run covers the interval, or records a `gap` if the journal
+>   rotated past it first.
+
+A backlog that took longer than `journal_copy_timeout_s` to read stalled
+every run, since each one saved nothing and the next read the same backlog
+again, until journald rotated it away.

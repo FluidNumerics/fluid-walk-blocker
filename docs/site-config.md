@@ -364,9 +364,10 @@ alone.
    for the busiest user. Choose its minute and second against the live schedule as for
    `[timer].on_calendar` (survey the node first), and clear of the reaper's
    slot; `validate` refuses the identical expression.
-3. `journal_copy_timeout_s` bounds one read of the journal (default 60).
-   A read past it exits 2 with nothing saved, and the next run starts from
-   the same position.
+3. `journal_copy_timeout_s` bounds one run's read of the journal (default
+   60). At that time the run stops reading, copies every entry it read and
+   saves its position after them, and the next run reads on, so a backlog
+   larger than one run's read is copied across runs.
 4. `journalctl` is the binary the copy runs as root
    (`docs/node-requirements.md` lists what it must accept).
 5. Delete any `journal_readable` line. Keep `tmpfiles_dir` at the value the

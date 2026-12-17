@@ -709,7 +709,7 @@
           "type": "integer",
           "minimum": 1,
           "default": 60,
-          "description": "Seconds the copy's journal read may take before it is abandoned with nothing saved, so the next run starts from the same position (exit 2). The unit itself is bounded by `timeout --kill-after` a little past this. The copy shares nothing with the reaper's unit, so a stalled journal never delays a poll (ADR-0044)."
+          "description": "Seconds one run of the copy may read the journal. At that time it stops reading, copies every entry it read and saves its position after them, and the next run reads on; a read that times out before any entry arrives exits 2 with nothing saved. The unit itself is bounded by `timeout --kill-after` a little past this. The copy shares nothing with the reaper's unit, so a stalled journal never delays a poll (ADR-0044)."
         },
         "reassert_interval_s": {
           "type": "integer",

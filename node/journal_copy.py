@@ -50,16 +50,23 @@ as root (ADR-0025), `0640` with the group from the spool's setgid bit, and
 rotated to one `.1` generation at `[reaper].audit_max_bytes`. Those rules
 are the reaper's own functions, imported, so the two writers cannot drift.
 
-The saved position is `<spool>/layer1-copy.state`, replaced by rename only
-after the rows it covers are written and synced. A run that fails saves
-nothing, so the next run starts where this one did.
+journalctl's output is read as it arrives and written in batches of
+BATCH_ENTRIES, each followed by the saved position, `<spool>/layer1-copy.state`,
+replaced by rename only after the rows it covers are written and synced. A
+backlog too large to read before `--timeout` is copied across runs: at the
+deadline the run keeps every entry it has read, saves the position after the
+last, and the next run reads on from there. Neither the time nor the memory
+a run uses grows with the backlog, past one batch.
 
 Exit codes:
 
-    0  copied, or nothing new
-    2  the journal could not be read, or the read timed out; nothing saved
+    0  copied, or nothing new, or stopped at the deadline with every entry
+       it read copied and its position saved
+    2  the journal could not be read, or the read timed out before any
+       entry arrived; the entries read before the failure are copied and
+       their position saved, so the next run starts after the last of them
     4  UNRECORDED: the spool failed its check or a write into it failed;
-       nothing saved
+       the position stays at the last batch written
 """
 
 import argparse
@@ -69,6 +76,7 @@ import os
 import select
 import subprocess
 import sys
+import tempfile
 import time
 from stat import S_ISREG
 
@@ -101,13 +109,23 @@ IDENTIFIER = "walk-blocker"
 MESSAGE_MAX_BYTES = 8192
 
 
+# Entries written and their position saved together. A batch bounds the
+# memory a run holds and the work a failure part-way through can lose.
+BATCH_ENTRIES = 1000
+
+
 STATE_ABSENT = "absent"
 STATE_UNREADABLE = "unreadable"
 
 
 class JournalUnreadable(Exception):
     """journalctl could not be run, failed, timed out, or printed something
-    that is not its JSON. Nothing is saved, so the next run retries."""
+    that is not its JSON. Entries read before it are kept; the rest are read
+    again by the next run."""
+
+
+class JournalTimedOut(JournalUnreadable):
+    """The run's deadline passed during a read."""
 
 
 def iso_usec(usec):
@@ -124,7 +142,7 @@ def now_usec():
 def _remaining(deadline):
     left = deadline - time.monotonic()
     if left <= 0:
-        raise JournalUnreadable("the journal read timed out")
+        raise JournalTimedOut("the journal read timed out")
     return left
 
 
@@ -149,7 +167,7 @@ def oldest_entry_usec(journalctl, deadline):
             ready, _w, _x = select.select([proc.stdout], [], [],
                                           _remaining(deadline))
             if not ready:
-                raise JournalUnreadable("the journal read timed out")
+                raise JournalTimedOut("the journal read timed out")
             chunk = os.read(proc.stdout.fileno(), 65536)
             if not chunk:
                 break
@@ -172,9 +190,27 @@ def oldest_entry_usec(journalctl, deadline):
                                 "__REALTIME_TIMESTAMP")
 
 
-def read_entries(journalctl, cursor, deadline):
+def _parse_entry(line):
+    try:
+        entry = json.loads(line.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise JournalUnreadable("journalctl printed a line that is not its "
+                                "JSON")
+    if (not isinstance(entry, dict) or "__CURSOR" not in entry
+            or "__REALTIME_TIMESTAMP" not in entry):
+        raise JournalUnreadable("journalctl printed an entry with no cursor "
+                                "or timestamp")
+    return entry
+
+
+def stream_entries(journalctl, cursor, deadline):
     """Every walk-blocker entry after `cursor` (all of them when it is None),
-    oldest first, as parsed JSON objects."""
+    oldest first, yielded as parsed JSON objects as journalctl prints them.
+
+    Raises JournalTimedOut when the deadline passes and JournalUnreadable on
+    any other failure, after yielding every entry read before it, so the
+    caller keeps those. journalctl's stderr goes to a file, not a pipe, so
+    a stderr it fills cannot stall the read of its stdout."""
     # --all, because without it journalctl prints any field over 4096 bytes
     # as null, and a shim record can be up to 8 KiB. entry_row() keeps
     # `_UID`, `_PID`, `__REALTIME_TIMESTAMP`, `__CURSOR` and `MESSAGE` and
@@ -183,34 +219,54 @@ def read_entries(journalctl, cursor, deadline):
            "SYSLOG_IDENTIFIER=" + IDENTIFIER]
     if cursor:
         cmd.append("--after-cursor=" + cursor)
-    try:
-        done = subprocess.run(cmd, capture_output=True,
-                              timeout=_remaining(deadline))
-    except subprocess.TimeoutExpired:
-        raise JournalUnreadable("the journal read timed out")
-    except OSError as exc:
-        raise JournalUnreadable("%s could not be run: %s"
-                                % (journalctl, exc.strerror or exc))
-    if done.returncode != 0:
-        raise JournalUnreadable(
-            "%s exited %d: %s" % (journalctl, done.returncode,
-                                  done.stderr.decode("utf-8",
-                                                     "replace").strip()))
-    entries = []
-    for line in done.stdout.splitlines():
-        if not line.strip():
-            continue
+    with tempfile.TemporaryFile() as errfile:
         try:
-            entry = json.loads(line.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            raise JournalUnreadable("journalctl printed a line that is not "
-                                    "its JSON")
-        if (not isinstance(entry, dict) or "__CURSOR" not in entry
-                or "__REALTIME_TIMESTAMP" not in entry):
-            raise JournalUnreadable("journalctl printed an entry with no "
-                                    "cursor or timestamp")
-        entries.append(entry)
-    return entries
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=errfile)
+        except OSError as exc:
+            raise JournalUnreadable("%s could not be run: %s"
+                                    % (journalctl, exc.strerror or exc))
+        try:
+            parts = []
+            while True:
+                ready, _w, _x = select.select([proc.stdout], [], [],
+                                              _remaining(deadline))
+                if not ready:
+                    raise JournalTimedOut("the journal read timed out")
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                # Joined once per line, so a long line costs its length
+                # once, not once per chunk.
+                start = 0
+                while True:
+                    newline = chunk.find(b"\n", start)
+                    if newline < 0:
+                        parts.append(chunk[start:])
+                        break
+                    parts.append(chunk[start:newline])
+                    line, parts = b"".join(parts), []
+                    start = newline + 1
+                    if line.strip():
+                        yield _parse_entry(line)
+            tail = b"".join(parts)
+            if tail.strip():
+                yield _parse_entry(tail)
+            try:
+                code = proc.wait(timeout=_remaining(deadline))
+            except subprocess.TimeoutExpired:
+                raise JournalTimedOut("the journal read timed out")
+            if code != 0:
+                errfile.seek(0)
+                raise JournalUnreadable(
+                    "%s exited %d: %s" % (journalctl, code,
+                                          errfile.read().decode(
+                                              "utf-8", "replace").strip()))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            proc.stdout.close()
 
 
 def _single(value):
@@ -310,7 +366,8 @@ def load_state(fd):
 def append_rows(fd, rows):
     """Append `rows` to the copy through the spool's descriptor, rotating it
     first when it has reached AUDIT_MAX_BYTES, and sync them. Raises
-    reaper.SpoolUnfit or OSError; the caller saves nothing then."""
+    reaper.SpoolUnfit or OSError; the caller saves no position after
+    these rows then."""
     if not rows:
         return
     try:
@@ -381,15 +438,13 @@ def copy(spool, journalctl, timeout_s, out=sys.stdout, err=sys.stderr,
         checked_through = clock()
         try:
             oldest = oldest_entry_usec(journalctl, deadline)
-            entries = read_entries(journalctl, (state or {}).get("cursor"),
-                                   deadline)
         except JournalUnreadable as exc:
             err.write("walk-blocker journal copy: %s. Nothing was saved; the "
                       "next run starts from the same position.\n" % exc)
             return EXIT_JOURNAL
-        rows = []
+        pending = []
         if state is None:
-            rows.append({
+            pending.append({
                 "event": "copy_started",
                 "ts": iso_usec(checked_through),
                 "state": state_problem,
@@ -397,34 +452,72 @@ def copy(spool, journalctl, timeout_s, out=sys.stdout, err=sys.stderr,
                 else None,
             })
         elif oldest is not None and oldest > state["checked_through"]:
-            rows.append({
+            pending.append({
                 "event": "gap",
                 "ts": iso_usec(checked_through),
                 "checked_through": iso_usec(state["checked_through"]),
                 "journal_oldest": iso_usec(oldest),
             })
-        rows.extend(entry_row(entry) for entry in entries)
-        cursor = entries[-1]["__CURSOR"] if entries \
-            else (state or {}).get("cursor")
-        last_ts = int(entries[-1]["__REALTIME_TIMESTAMP"]) if entries \
-            else (state or {}).get("last_ts")
+        gaps = len(pending) if state is not None else 0
+        position = {"cursor": (state or {}).get("cursor"),
+                    "last_ts": (state or {}).get("last_ts"),
+                    "checked_through": (state or {}).get("checked_through")}
+        # Entries read, and entries written with their position saved.
+        read, copied = [0], [0]
+
+        def flush(through):
+            """Write the pending rows, then save the position after them.
+            `through` is the time every entry up to it is known copied."""
+            append_rows(fd, pending)
+            position["checked_through"] = max(
+                through, position["checked_through"] or through)
+            save_state(fd, position)
+            copied[0] = read[0]
+            del pending[:]
+
+        stopped = None
         try:
-            append_rows(fd, rows)
-            save_state(fd, {"cursor": cursor, "last_ts": last_ts,
-                            "checked_through": checked_through})
+            try:
+                for entry in stream_entries(journalctl, position["cursor"],
+                                            deadline):
+                    pending.append(entry_row(entry))
+                    position["cursor"] = entry["__CURSOR"]
+                    position["last_ts"] = int(entry["__REALTIME_TIMESTAMP"])
+                    read[0] += 1
+                    if read[0] - copied[0] >= BATCH_ENTRIES:
+                        flush(position["last_ts"])
+            except JournalUnreadable as exc:
+                stopped = exc
+            read_any = read[0] > 0
+            if stopped is None:
+                flush(checked_through)
+            elif read_any:
+                # Every entry up to the last one read is copied; the time
+                # read through is that entry's, not this run's start.
+                flush(position["last_ts"])
         except (reaper.SpoolUnfit, OSError) as exc:
             err.write("walk-blocker journal copy: UNRECORDED: a write into "
-                      "%s failed: %s. The next run starts from the same "
-                      "position.\n" % (spool, exc))
+                      "%s failed: %s. %d record(s) were copied before it; "
+                      "the next run starts after them.\n"
+                      % (spool, exc, copied[0]))
             return EXIT_UNRECORDED
     finally:
         os.close(fd)
-    gaps = sum(1 for row in rows if row.get("event") == "gap")
-    out.write("walk-blocker journal copy: %d record(s) copied%s%s\n"
-              % (len(entries),
+    if stopped is not None and not (isinstance(stopped, JournalTimedOut)
+                                    and read_any):
+        err.write("walk-blocker journal copy: %s. %s\n" % (
+            stopped,
+            "%d record(s) were copied before it; the next run starts after "
+            "them." % copied[0] if read_any else
+            "Nothing was saved; the next run starts from the same position."))
+        return EXIT_JOURNAL
+    out.write("walk-blocker journal copy: %d record(s) copied%s%s%s\n"
+              % (copied[0],
                  "; the copy starts here" if state is None else "",
                  "; GAP: the journal rotated past the last run" if gaps
-                 else ""))
+                 else "",
+                 "; stopped at the time limit, the next run reads on"
+                 if stopped is not None else ""))
     return EXIT_OK
 
 
