@@ -764,7 +764,7 @@ Three habits when reading it:
   walk-blocker` with any text, so a `refused` row can be forged, in the copy
   as in the journal. Its `uid` is still the forger's, stamped by journald
   from the socket; the record's own fields are the caller's claim. Rows with
-  `uid` 0 are the relink's.
+  `uid` 0 are root's: the relink's, or the shim's in a root shell.
 - **Dedup on `cursor`, and skip a line that does not parse.** A copy
   interrupted between its write and its saved position copies the same
   entries again on the next run, so rows can repeat. A short write (a full

@@ -129,7 +129,8 @@ upgrade and a failed revoke is retried. Exit `10` is retired.
   `refused` row is possible, in the copy as in the journal. Its `uid` is
   still the forger's, stamped by journald from the socket. A reader trusts
   the row's `uid` and treats the record's own fields as the caller's
-  claim. Rows with `uid` 0 are root's: the relink's records.
+  claim. Rows with `uid` 0 are root's: the relink's records, or the
+  shim's in a root shell.
 - **Rows can repeat after a crash.** A crash between the sync of
   the rows and the rename of the state file copies the same entries again
   on the next run. Each row carries its `cursor`, so a reader dedups on it.
