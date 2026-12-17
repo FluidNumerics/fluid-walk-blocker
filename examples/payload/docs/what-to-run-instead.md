@@ -176,5 +176,5 @@ Documentation: <https://docs.example.org/hpc/walk-blocker>
 
 Contact: hpc-help@example.org
 
-Rendered by walk-blocker 0.4.3 from this node's `site.toml`; the mount table
+Rendered by walk-blocker 0.5.0 from this node's `site.toml`; the mount table
 above is that file's `[[filesystems.mounts]]`, as built.

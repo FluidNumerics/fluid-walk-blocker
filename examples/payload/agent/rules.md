@@ -45,4 +45,4 @@ Documentation: <https://docs.example.org/hpc/walk-blocker>
 
 Contact: hpc-help@example.org
 
-walk-blocker 0.4.3
+walk-blocker 0.5.0
