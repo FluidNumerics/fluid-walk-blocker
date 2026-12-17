@@ -112,8 +112,9 @@ with the group taken from the spool's setgid bit. It rotates to one `.1`
 generation at `[reaper].audit_max_bytes`. Any account can log under the
 tag, so a flood can rotate records out of both generations: a rotation
 that deletes the older generation opens the new file with a `discarded`
-row naming the earliest and latest record `ts` that generation held, so the loss is
-written down, as a `gap` is. Its exit codes are `0` (copied,
+row naming the earliest and latest record `ts` found in the first and
+last 256 KiB of that generation, so the loss is written down, as a `gap`
+is. Its exit codes are `0` (copied,
 or nothing new, or stopped at the time limit with what it read copied),
 `2` (the journal could not be read, or the read timed out before any entry
 arrived), and `4` (UNRECORDED: the spool failed its check or a write into

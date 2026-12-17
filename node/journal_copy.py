@@ -43,10 +43,10 @@ The oldest entry is the whole merged journal's, so a `gap` row detects only
 whole-journal rotation: under `SplitMode=uid` one user's file can rotate
 records away while another file still holds an older entry, and no row is
 written (ADR-0044). And `discarded`, which opens the file after a rotation
-that deleted the older generation, naming the earliest and latest record `ts` that
-generation held: any account can log under the tag, so a flood can push
-records out of both generations, and the loss is written down rather than
-read as silence.
+that deleted the older generation, naming the earliest and latest record
+`ts` found in the first and last 256 KiB of that generation: any account
+can log under the tag, so a flood can push records out of both
+generations, and the loss is written down rather than read as silence.
 
 The file is written as the reaper writes the trail: through a checked spool
 descriptor, `O_NOFOLLOW`, only into a spool that carries its marker when run
@@ -424,9 +424,9 @@ def _entry_times(lines):
 
 
 def generation_span(fd, name):
-    """(first ts, last ts) of the rows in the generation `name`, read through
-    the spool's descriptor without following a link; None when there is no
-    such file. Either time is None when it cannot be read: a loss is still
+    """(earliest ts, latest ts) among the entry rows in the first and last
+    SPAN_READ_BYTES of the generation `name`, read through the spool's
+    descriptor without following a link; None when there is no such file. Either time is None when it cannot be read: a loss is still
     recorded when its extent is unknown."""
     try:
         entry = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK

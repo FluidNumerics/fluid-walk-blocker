@@ -787,10 +787,11 @@ Three habits when reading it:
   another file still holds an older entry, and no row is written, so no
   `gap` row does not prove nothing was lost. A `"event": "discarded"` row
   opens the file after a rotation that deleted the older generation,
-  `layer1-audit.jsonl.1`, and names the earliest and latest record `ts` that
-  generation held (`null` where they could not be read): the records
-  between them are gone from the spool. Any account can log under the
-  tag, so a flood can force such a rotation.
+  `layer1-audit.jsonl.1`, and names the earliest and latest record `ts`
+  found in the first and last 256 KiB of that generation (`null` where
+  they could not be read): the records between them are gone from the
+  spool. Any account can log under the tag, so a flood can force such a
+  rotation.
 
 The copy unit's own exit codes are `0` (copied, or nothing new, or stopped
 at `journal_copy_timeout_s` with what it read copied), `2` (the journal
