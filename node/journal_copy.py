@@ -340,14 +340,22 @@ def entry_row(entry):
         "ts": iso_usec(entry["__REALTIME_TIMESTAMP"]),
         "cursor": entry["__CURSOR"],
     }
-    message = _single(entry.get("MESSAGE"))
+    value = entry.get("MESSAGE")
     truncated = False
-    if isinstance(message, str):
-        raw = message.encode("utf-8", "replace")
-        if len(raw) > MESSAGE_MAX_BYTES:
-            # Cut on a byte count, dropping a character the cut splits.
-            message = raw[:MESSAGE_MAX_BYTES].decode("utf-8", "ignore")
-            truncated = True
+    if isinstance(value, list) and all(isinstance(v, int) for v in value):
+        # Not valid UTF-8, so journalctl printed its bytes. The cap counts
+        # those bytes, not the larger text their replacement makes.
+        raw = bytes(v & 0xFF for v in value)
+        truncated = len(raw) > MESSAGE_MAX_BYTES
+        message = raw[:MESSAGE_MAX_BYTES].decode("utf-8", "replace")
+    else:
+        message = _single(value)
+        if isinstance(message, str):
+            raw = message.encode("utf-8", "replace")
+            if len(raw) > MESSAGE_MAX_BYTES:
+                # Cut on a byte count, dropping a character the cut splits.
+                message = raw[:MESSAGE_MAX_BYTES].decode("utf-8", "ignore")
+                truncated = True
     parsed = None
     if isinstance(message, str) and not truncated:
         try:

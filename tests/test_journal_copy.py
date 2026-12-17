@@ -307,6 +307,29 @@ def test_a_message_past_the_shims_bound_is_cut_and_flagged(jc, spool, journal):
     assert jc.MESSAGE_MAX_BYTES - 1 <= kept <= jc.MESSAGE_MAX_BYTES
 
 
+def test_a_byte_array_message_is_measured_in_its_own_bytes(
+        jc, spool, journal):
+    """journalctl prints a MESSAGE that is not UTF-8 as its bytes. Each
+    invalid byte becomes a three-byte U+FFFD when decoded, so measuring the
+    decoded text cut a 3030-byte Latin-1 record."""
+    raw = b'{"action": "refused", "pad": "' + b"\xe9" * 2998 + b'"}'
+    assert len(raw) == 3030
+    journal.set([_entry(1, message=list(raw))])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert "message_truncated" not in row and "unparsed" not in row, row
+    assert row["record"]["action"] == "refused"
+
+
+def test_a_byte_array_message_past_the_bound_is_still_cut(jc, spool, journal):
+    raw = b"\xe9" * (jc.MESSAGE_MAX_BYTES + 1)
+    journal.set([_entry(1, message=list(raw))])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["message_truncated"] is True and row["unparsed"] is True
+    assert row["message"] == "\ufffd" * jc.MESSAGE_MAX_BYTES
+
+
 def test_a_message_at_the_shims_bound_is_copied_whole(jc, spool, journal):
     record = {"action": "refused", "pad": ""}
     record["pad"] = "x" * (jc.MESSAGE_MAX_BYTES - len(json.dumps(record)))
