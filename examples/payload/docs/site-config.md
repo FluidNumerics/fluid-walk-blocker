@@ -327,31 +327,59 @@ Keep the trail excerpt and the counts that justified the change beside
 `site.toml`, outside this tree. Re-read them when the rule table or a
 threshold changes, and when the node's traffic class changes.
 
-## Decide whether the trail's readers read the journal
+## Choose when Layer 1's records are copied into the spool
 
-Keys: `[install].journal_readable`, `[install].tmpfiles_dir`. Decision
-record: ADR-0026. Off by default.
+Keys: `[timer].journal_copy_on_calendar`, `[timer].journal_copy_timeout_s`,
+`[trusted_binaries].journalctl`, `[install].tmpfiles_dir`. Decision
+records: ADR-0044, narrowing ADR-0026. `journal_copy_on_calendar` is
+required and has no default.
 
-Layer 1's own records (`refused`, `escape_hatch`, `uncovered_mount`) are in
-the journal, and journald files most of them under the refused user's uid.
-Without the grant, the spool group cannot see them, and an empty
-`journalctl -t walk-blocker` for that group proves nothing. With it, the
-group reads **the whole journal**: every service and every user.
+Layer 1's own records (`refused`, `escape_hatch`, `uncovered_mount`, the
+relink's reports) go to the journal, and journald files most of them under
+the refused user's uid and keeps them only as long as the node's retention
+allows. `walk-blocker-journal-copy.timer` copies every `walk-blocker` entry
+into `<spool_dir>/layer1-audit.jsonl`, which the spool group reads by the
+spool's mode bits, as it reads the trail; a named ACL entry on the spool,
+which the deploy reports, can widen that. The group is granted nothing on
+the journal itself. `[install].journal_readable`, which granted it the whole
+journal, is withdrawn: `validate` refuses a `site.toml` that sets it,
+`true` or `false`, and every deploy revokes the gids a drop-in an earlier
+payload wrote under `tmpfiles_dir` records, and removes the drop-in only
+once every revoke has succeeded; a drop-in that records no gid is left
+alone.
 
-1. Read the group's membership (`getent group <spool_group>`) and decide
-   whether every member may read all of that. Turn it on only if so.
-2. `systemd-analyze cat-config systemd/journald.conf` for `Storage=` and
-   `SplitMode=`, and `getfacl` on the journal directories for what already
-   reads them. `validate` refuses the grant for a group systemd itself
-   grants the journal to (`adm`, `wheel`, `systemd-journal`).
-3. `tmpfiles_dir` is `/etc/tmpfiles.d` unless the site keeps local
-   tmpfiles rules under `/usr/local/lib/tmpfiles.d`.
-4. `python3 deploy.py --system --dry-run` shows the drop-in. The install
-   applies it, then checks every journal file in this machine's journal
-   directory, and exits `10` if any is still unreadable to the group.
+1. Measure the retention on a busy day, as root, for the user with the
+   most archived journal files, whose own file rotates fastest:
 
-Re-measure when the group's membership changes, or journald's storage
-settings do. Turning the key off and redeploying revokes the grant.
+   ```sh
+   ls /var/log/journal/*/ | sed -n 's/^user-\([0-9]*\)@.*/\1/p' | sort | uniq -c | sort -rn | head -n 1
+   journalctl --file='/var/log/journal/*/user-<uid>[@.]*' -o short-iso-precise | head -n 1
+   ```
+
+   against the current time.
+2. Set `journal_copy_on_calendar` to fire at least twice within that
+   window, so entries are copied before journald rotates them away. The
+   copy's `gap` row detects only rotation of the whole journal, not of one
+   user's file (ADR-0044), so it cannot tell you this value is too slow
+   for the busiest user. Choose its minute and second against the live schedule as for
+   `[timer].on_calendar` (survey the node first), and clear of the reaper's
+   slot; `validate` refuses the identical expression.
+3. `journal_copy_timeout_s` bounds one read of the journal (default 60).
+   A read past it exits 2 with nothing saved, and the next run starts from
+   the same position.
+4. `journalctl` is the binary the copy runs as root
+   (`docs/node-requirements.md` lists what it must accept).
+5. Delete any `journal_readable` line. Keep `tmpfiles_dir` at the value the
+   previous payload was built with, so the deploy finds the drop-in to
+   remove.
+6. `python3 deploy.py --system --dry-run` shows the copy's two units and,
+   where an earlier drop-in is present, the `setfacl -x` that revokes its
+   grant.
+
+Re-measure when journald's settings or the node's user count change. Any
+`"event": "gap"` row after the `"event": "copy_started"` row in
+`layer1-audit.jsonl` says a run read too late for the whole journal: the
+copy fires too seldom, or runs failed and saved nothing.
 
 ## Decide whether the agent hook ships, and to which hosts
 

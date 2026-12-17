@@ -157,13 +157,14 @@ after which nothing is measurable.
 | `node/shim/install.sh` | the shell installer and the per-poll reconcile |
 | `node/shim/measure.sh`, `measure-flags.sh` | the shim's performance gate; the flag-clustering probe for the rule table |
 | `node/survey.py` | the mount survey, tier three of the mount policy |
+| `node/journal_copy.py` | Layer 1's journal records, copied into the spool on a timer of their own (ADR-0044) |
 | `node/docs/what-to-run-instead.md.in` | the users' page, rendered per site into the payload's `docs/` |
 | `node/agent/` | the agent hook for Claude Code (ADR-0036): the hook, and the rules and skill templates the payload's `agent/` plugin is rendered from |
 | `node/walk-job` | the sanctioned alternative |
 | `node/deploy.py` | the argumentless deployer |
 | `examples/site.example.toml` | a fictional site with every key written out |
 | `examples/payload/` | that site, built; a build product checked by CI |
-| `docs/adr/` | the decisions, `0001` through `0043` |
+| `docs/adr/` | the decisions, `0001` through `0044` |
 | `docs/alternatives.md` | what to run instead: observed walk patterns and their redirects |
 | `docs/site-config.md` | what a site measures before filling `site.toml` |
 | `docs/node-requirements.md` | what the destination node must provide |
@@ -234,7 +235,7 @@ configuration can be checked against a commit.
 
 1. This file — what it is, what is in and out of scope
 2. `docs/plan.md` — the architecture as built, on one page
-3. `docs/adr/0001` through `docs/adr/0043`, in order — the decisions
+3. `docs/adr/0001` through `docs/adr/0044`, in order — the decisions
 4. `docs/site-config.md` — what a site measures before it can be deployed
 5. `docs/node-requirements.md` — what the node must provide, and the floor
    below which a fault is unsupported

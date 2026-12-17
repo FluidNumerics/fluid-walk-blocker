@@ -53,6 +53,24 @@ deploy = load_stamped_deploy(VALUES)
 # each journal root the grant covers (ADR-0026).
 JOURNAL_MACHINE = "0123456789abcdef0123456789abcdef"
 
+
+def _old_dropin(gid):
+    """The journal drop-in a payload built before ADR-0044 wrote, as it
+    wrote it: the record of which gid it granted. No build writes one now;
+    every install removes it and revokes that gid."""
+    lines = [
+        "# walk-blocker: the spool group reads the journal (ADR-0026).",
+        "# Written by deploy.py. Removed by it, with the grant revoked, when",
+        "# [install].journal_readable is turned off or on --uninstall.",
+    ]
+    for root in ("/var/log/journal", "/run/log/journal"):
+        lines += [
+            "a+ %s - - - - d:group:%d:r-x,group:%d:r-x" % (root, gid, gid),
+            "a+ %s/%%m - - - - d:group:%d:r-x,group:%d:r-x" % (root, gid, gid),
+            "a+ %s/%%m/*.journal* - - - - group:%d:r--" % (root, gid),
+        ]
+    return "\n".join(lines) + "\n"
+
 # The test user's primary group: what the suite's spools are chgrp'd to.
 SPOOL_GROUP = grp.getgrgid(os.getgid()).gr_name
 
@@ -204,9 +222,6 @@ def _point_at_tmp(module, tmp_path, monkeypatch):
     # journald's roots are module constants, not site values, and a test
     # must neither read the machine's real journal nor revoke an ACL on it.
     monkeypatch.setattr(deploy, "JOURNAL_ROOTS", (str(tmp_path / "journal"),))
-    machine_id = tmp_path / "machine-id"
-    machine_id.write_text(JOURNAL_MACHINE + "\n")
-    monkeypatch.setattr(deploy, "MACHINE_ID_FILE", str(machine_id))
     monkeypatch.setattr(deploy, "DEFAULT_SPOOL_DIR", str(tmp_path / "var-log"))
     monkeypatch.setattr(deploy, "DEFAULT_BASHRC_FILE", str(tmp_path / "bashrc"))
     monkeypatch.setattr(deploy, "DEFAULT_ZSHENV_FILE", str(tmp_path / "zshenv"))
@@ -1828,7 +1843,7 @@ def test_a_systemctl_that_cannot_start_still_gets_the_hook_notice(
 def test_a_journal_abort_does_not_hide_the_hook_notice(
         tmp_path, monkeypatch, capsys):
     """journal_step() runs run() with check=True, which raises SystemExit
-    when systemd-tmpfiles fails. The timer is already armed by then, so the
+    when the revoke of an earlier grant fails. The timer is already armed by then, so the
     operator must already have been told Layer 1 is not proven: the notice
     is the only thing that says so. And the abort does not take the exit
     status either: worst case wins, so it is 4 (issue #97, D2), with the
@@ -1840,7 +1855,7 @@ def test_a_journal_abort_does_not_hide_the_hook_notice(
     monkeypatch.setattr(deploy, "run", recording_run(calls, installer_rc=4))
 
     def aborting_journal_step(args, env=None):
-        sys.stderr.write("failed: systemd-tmpfiles --create\n")
+        sys.stderr.write("failed: setfacl -R -P -x\n")
         raise SystemExit(11)
 
     monkeypatch.setattr(deploy, "journal_step", aborting_journal_step)
@@ -1849,7 +1864,7 @@ def test_a_journal_abort_does_not_hide_the_hook_notice(
     assert ["systemctl", "enable", "--now", deploy.TIMER_UNIT] in calls, calls
     err = capsys.readouterr().err
     assert "NOT proven" in err
-    assert "failed: systemd-tmpfiles --create" in err, err
+    assert "failed: setfacl -R -P -x" in err, err
 
 
 def test_a_journal_abort_without_a_hook_failure_keeps_its_own_status(
@@ -1872,28 +1887,33 @@ def test_a_journal_abort_without_a_hook_failure_keeps_its_own_status(
     assert exc.value.code == 11
 
 
-def test_a_hook_proof_failure_outranks_a_journal_grant_that_did_not_land(
+def test_a_hook_proof_failure_outranks_a_copy_timer_that_did_not_arm(
         tmp_path, monkeypatch):
     """Issue #97: worst case wins. When install.sh cannot prove a required
-    hook (4) and the journal grant does not land (10), the deploy exits 4,
-    the more severe, and the grant's failure is reported on stderr only.
-    Mutation that must fail this pin: swap the `hooks_unproven` and `rc`
-    returns at the end of system_execute(), and the deploy exits 10."""
+    hook (4) and the journal copy's timer cannot be armed, the deploy exits
+    4, the more severe, and the copy's failure is reported on stderr only.
+    Mutation: return copy_rc before hooks_unproven, and this exits 5."""
     monkeypatch.setattr(deploy, "_is_root", lambda: True)
     pass_prefix_checks(monkeypatch)
     calls = []
-    monkeypatch.setattr(deploy, "run", recording_run(calls, installer_rc=4))
-    _granting(monkeypatch, gaps=[("/j/m/system.journal", "no access entry")])
+    inner = recording_run(calls, installer_rc=4)
+
+    def failing_copy_enable(cmd, **kw):
+        if cmd == ["systemctl", "enable", "--now", deploy.COPY_TIMER_UNIT]:
+            calls.append(cmd)
+            raise SystemExit(5)
+        return inner(cmd, **kw)
+
+    monkeypatch.setattr(deploy, "run", failing_copy_enable)
     err = io.StringIO()
     with contextlib.redirect_stdout(io.StringIO()), \
             contextlib.redirect_stderr(err):
         assert deploy.system_execute(_args(tmp_path)) \
             == deploy.INSTALL_HOOKS_UNPROVEN == 4
     assert "NOT proven" in err.getvalue()
-    # The journal step's own text, which is the only report of exit 10.
-    assert "the journal grant did not land" in err.getvalue(), err.getvalue()
-    assert "/j/m/system.journal: no access entry" in err.getvalue()
-    assert any(c[:3] == ["systemctl", "enable", "--now"] for c in calls)
+    assert "%s is not known to be armed" % deploy.COPY_TIMER_UNIT \
+        in err.getvalue(), err.getvalue()
+    assert ["systemctl", "enable", "--now", deploy.TIMER_UNIT] in calls
 
 
 def test_a_hook_proof_failure_does_not_bypass_the_ownership_gate(
@@ -2019,7 +2039,7 @@ def test_the_post_install_message_names_both_trails_and_the_record(
     assert deploy.system_execute(args) == 0
     out = capsys.readouterr().out
     assert "tail %s" % os.path.join(args.spool_dir, "reaper-audit.jsonl") in out
-    assert "journalctl -t walk-blocker -o json" in out
+    assert "tail %s" % os.path.join(args.spool_dir, deploy.LAYER1_COPY_NAME) in out
     assert "cat %s" % os.path.join(args.prefix, deploy.PAYLOAD_MARKER) in out
     assert "cat %s" % os.path.join(args.prefix, "site.lock.json") in out
     assert "report-only" in out
@@ -3225,6 +3245,8 @@ def test_uninstall_refuses_rather_than_falling_back_to_the_payload_directory(
     for path in deploy.all_hook_files(args):
         assert path in err, (path, err)
     assert os.path.join(args.prefix, "bin") in err
+    assert "rm -f" not in err, err
+    assert "setfacl" not in err, err
 
 
 @pytest.mark.parametrize("fish, zsh, bash", [
@@ -3356,7 +3378,9 @@ def test_a_refused_uninstall_helper_gives_the_journal_revoke_commands(
     os.unlink(os.path.join(args.prefix, "shim", "install.sh"))
     os.makedirs(args.tmpfiles_dir)
     with open(_dropin(args), "w") as fh:
-        fh.write(deploy.render_journal_dropin(31337))
+        fh.write(_old_dropin(31337))
+    monkeypatch.setattr(deploy, "JOURNAL_ROOTS",
+                        (str(tmp_path / "j1"), str(tmp_path / "j2")))
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
 
@@ -3370,6 +3394,9 @@ def test_a_refused_uninstall_helper_gives_the_journal_revoke_commands(
         command = ("setfacl -R -P -x group:31337,default:group:31337 %s"
                    % root)
         assert "`%s`" % command in err, (command, err)
+    rm = "`rm -f %s`" % _dropin(args)
+    assert rm in err, err
+    assert err.rindex("`setfacl") < err.index(rm), err
 
 
 def test_the_printed_journal_revoke_is_quoted_for_a_shell(
@@ -3383,7 +3410,7 @@ def test_the_printed_journal_revoke_is_quoted_for_a_shell(
     os.unlink(os.path.join(args.prefix, "shim", "install.sh"))
     os.makedirs(args.tmpfiles_dir)
     with open(_dropin(args), "w") as fh:
-        fh.write(deploy.render_journal_dropin(31337))
+        fh.write(_old_dropin(31337))
     monkeypatch.setattr(deploy, "run", recording_run([]))
 
     assert deploy.system_uninstall(args) == 5
@@ -6348,7 +6375,7 @@ def test_a_marker_name_that_is_a_link_is_refused_not_followed(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# the journal grant (ADR-0026)
+# the withdrawn journal grant (ADR-0026, ADR-0044), and the copy's units
 # --------------------------------------------------------------------------
 
 def _journal_tree(tmp_path, machine=JOURNAL_MACHINE):
@@ -6376,240 +6403,117 @@ def _dropin(args):
     return os.path.join(args.tmpfiles_dir, deploy.JOURNAL_DROPIN)
 
 
-def _granting(monkeypatch, on=True, gaps=()):
-    monkeypatch.setattr(deploy, "JOURNAL_READABLE", on)
-    monkeypatch.setattr(deploy, "journal_grant_gaps",
-                        lambda gid, roots=None: list(gaps))
+def _write_old_dropin(args, gid):
+    os.makedirs(args.tmpfiles_dir, exist_ok=True)
+    with open(_dropin(args), "w") as fh:
+        fh.write(_old_dropin(gid))
 
 
-def test_the_dropin_names_the_gid_never_the_group_and_no_capital_x():
-    """A name needs NSS at boot, and `X` is a line tmpfiles rejects -- both
-    skipped with a warning and exit 0, so a grant that silently never lands."""
-    text = deploy.render_journal_dropin(4242)
-    rules = [l for l in text.splitlines() if l and not l.startswith("#")]
-    assert len(rules) == 3 * len(deploy.JOURNAL_ROOTS)
-    for rule in rules:
-        acl = rule.split()[-1]
-        assert "group:4242:" in acl
-        assert "X" not in acl
-        assert "group:%s:" % deploy.DEFAULT_SPOOL_GROUP not in acl
-    files = [r for r in rules if r.split()[1].endswith("*.journal*")]
-    assert files and all(r.split()[-1] == "group:4242:r--" for r in files), \
-        "files get r--, so tmpfiles leaves their r-- mask alone"
-
-
-@needs_acl
-def test_the_gap_check_reads_the_grant_it_asks_for(tmp_path):
-    root, machine_dir = _journal_tree(tmp_path)
-    gid = os.getgid()
-    assert deploy.journal_grant_gaps(gid, roots=(root,)), "nothing granted yet"
-    spec = "g:%d:r-x,d:g:%d:r-x" % (gid, gid)
-    _setfacl("-m", spec, root, machine_dir)
-    for name in os.listdir(machine_dir):
-        _setfacl("-m", "g:%d:r--" % gid, os.path.join(machine_dir, name))
-    assert deploy.journal_grant_gaps(gid, roots=(root,)) == []
-    # A mask with no read makes the named entry ineffective: a grant on
-    # paper that does not read.
-    live = os.path.join(machine_dir, "system.journal")
-    _setfacl("-n", "-m", "m::---", live)
-    gaps = deploy.journal_grant_gaps(gid, roots=(root,))
-    assert [path for path, _why in gaps] == [live], gaps
-
-
-def test_no_journal_directory_is_a_gap_not_a_pass(tmp_path):
-    gaps = deploy.journal_grant_gaps(os.getgid(), roots=(str(tmp_path / "nope"),))
-    assert len(gaps) == 1 and "no journal directory" in gaps[0][1]
-    # A root with no directory for THIS machine is the same answer: the
-    # group can read nothing of what this node writes.
-    (tmp_path / "bare" / "remote").mkdir(parents=True)
-    gaps = deploy.journal_grant_gaps(os.getgid(), roots=(str(tmp_path / "bare"),))
-    assert any("no journal directory" in why for _p, why in gaps), gaps
-
-
-@needs_acl
-def test_only_this_machines_directory_is_checked(tmp_path):
-    """The drop-in grants `%m` alone. A journal-remote `remote/` or a
-    directory left by a cloned image is never granted, so checking it would
-    exit 10 on every deploy of such a node."""
-    root, machine_dir = _journal_tree(tmp_path)
-    for stray in ("remote", "fedcba9876543210fedcba9876543210"):
-        os.makedirs(os.path.join(root, stray))
-        open(os.path.join(root, stray, "system.journal"), "w").close()
-    gid = os.getgid()
-    spec = "g:%d:r-x,d:g:%d:r-x" % (gid, gid)
-    _setfacl("-m", spec, root, machine_dir)
-    for name in os.listdir(machine_dir):
-        _setfacl("-m", "g:%d:r--" % gid, os.path.join(machine_dir, name))
-    assert deploy.journal_grant_gaps(gid, roots=(root,)) == []
-
-
-def test_a_file_rotated_away_mid_scan_is_skipped_not_a_crash(
-        tmp_path, monkeypatch):
-    """journald renames and vacuums files at any moment. One that is gone
-    between the listing and the xattr read must not raise -- the deploy is
-    past arming the timer by then, and a traceback there reads as a failed
-    install."""
-    root, machine_dir = _journal_tree(tmp_path)
-    doomed = os.path.join(machine_dir, "system.journal")
-    real = os.getxattr
-
-    def racing(path, name, follow_symlinks=True):
-        if path == doomed and os.path.exists(doomed):
-            os.unlink(doomed)
-        return real(path, name, follow_symlinks=follow_symlinks)
-
-    monkeypatch.setattr(deploy.os, "getxattr", racing)
-    gaps = deploy.journal_grant_gaps(os.getgid(), roots=(root,))
-    assert doomed not in [path for path, _why in gaps], gaps
-    assert gaps, "the other, ungranted paths are still reported"
-
-
-@pytest.mark.skipif(shutil.which("setfacl") is None
-                    or shutil.which("systemd-tmpfiles") is None
-                    or not os.path.exists("/etc/machine-id"),
-                    reason="needs setfacl, systemd-tmpfiles and a machine id")
-def test_the_rendered_dropin_satisfies_the_gap_check(tmp_path, monkeypatch):
-    """End to end on a tree this user owns: the real systemd-tmpfiles applies
-    the real drop-in, and the real check agrees it landed. Pins that the
-    rules and the checker describe the same grant. Runs unprivileged: an
-    owner may set ACLs on their own files."""
-    # tmpfiles expands %m from the real machine id, so the tree and the
-    # checker both use it.
-    machine = open("/etc/machine-id").read().strip()
-    root, machine_dir = _journal_tree(tmp_path, machine=machine)
-    monkeypatch.setattr(deploy, "JOURNAL_ROOTS", (root,))
-    monkeypatch.setattr(deploy, "MACHINE_ID_FILE", "/etc/machine-id")
-    gid = os.getgid()
-    # Two files, two mask cases, and neither may end up with execute
-    # effective. `live` has no ACL at all, so tmpfiles computes its mask from
-    # the grant -- an `A+ ... r-x` rule makes that r-x. `archived` carries a
-    # named entry held to r-- by an existing mask, as journald's files do.
-    live = os.path.join(machine_dir, "system.journal")
-    archived = os.path.join(machine_dir, "user-1@0001-0002.journal~")
-    _setfacl("-n", "-m", "u:%d:r-x,m::r--" % os.getuid(), archived)
-    conf = tmp_path / "grant.conf"
-    conf.write_text(deploy.render_journal_dropin(gid))
-    done = subprocess.run(["systemd-tmpfiles", "--create", str(conf)],
-                          capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr
-    assert "Ignoring" not in done.stderr, done.stderr
-    assert deploy.journal_grant_gaps(gid, roots=(root,)) == []
-    for path in (live, archived):
-        assert deploy._acl_perm(path, deploy._ACL_ACCESS, gid)[1] == \
-            deploy._ACL_READ, "%s: mask is r--, execute is not effective" % path
-    # And the revoke takes all of it back, file and default entries alike.
-    subprocess.run(deploy.journal_revoke_command({gid}, root), check=True)
-    assert len(deploy.journal_grant_gaps(gid, roots=(root,))) > 0
-    listing = subprocess.run(["getfacl", "-R", "-p", "-n", root],
-                             capture_output=True, text=True).stdout
-    assert "group:%d:" % gid not in listing
-
-
-def test_an_install_with_the_grant_on_writes_and_applies_the_dropin(
-        tmp_path, monkeypatch):
-    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+def _preview(tmp_path, monkeypatch):
     pass_prefix_checks(monkeypatch)
-    calls = []
-    monkeypatch.setattr(deploy, "run", recording_run(calls))
-    _granting(monkeypatch)
-    args = _args(tmp_path)
-    with contextlib.redirect_stdout(io.StringIO()):
-        assert deploy.system_execute(args) == 0
-    dropin = _dropin(args)
-    assert open(dropin).read() == deploy.render_journal_dropin(os.getgid())
-    assert stat.S_IMODE(os.stat(dropin).st_mode) == 0o644
-    apply_at = calls.index(["systemd-tmpfiles", "--create", dropin])
-    enable_at = next(i for i, c in enumerate(calls)
-                     if c[:3] == ["systemctl", "enable", "--now"])
-    assert apply_at > enable_at, "Layer 2 is armed before the grant is tried"
+    monkeypatch.setattr(deploy, "run", recording_run([]))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert deploy.system_execute(_args(tmp_path, dry_run=True)) == 0
+    return out.getvalue()
 
 
-def test_a_grant_that_did_not_land_is_exit_10_with_layer_2_armed(
+def test_the_grant_is_gone_from_the_deployer():
+    """ADR-0044: nothing that writes or checks a grant is left to call."""
+    for name in ("JOURNAL_READABLE", "render_journal_dropin",
+                 "journal_grant_gaps", "journal_certain_failure",
+                 "MACHINE_ID_FILE"):
+        assert not hasattr(deploy, name), name
+
+
+def test_every_install_revokes_what_an_old_dropin_recorded(
         tmp_path, monkeypatch):
-    """systemd-tmpfiles exits 0 over a line it skipped, so the install checks
-    the result and says so, rather than printing "installed" over nothing."""
-    monkeypatch.setattr(deploy, "_is_root", lambda: True)
-    pass_prefix_checks(monkeypatch)
-    calls = []
-    monkeypatch.setattr(deploy, "run", recording_run(calls))
-    _granting(monkeypatch, gaps=[("/j/m/system.journal", "no access entry")])
-    err = io.StringIO()
-    with contextlib.redirect_stdout(io.StringIO()), \
-            contextlib.redirect_stderr(err):
-        assert deploy.system_execute(_args(tmp_path)) == 10
-    assert "did not land" in err.getvalue()
-    assert "/j/m/system.journal" in err.getvalue()
-    assert any(c[:3] == ["systemctl", "enable", "--now"] for c in calls)
-
-
-def test_turning_the_grant_off_revokes_what_the_dropin_recorded(
-        tmp_path, monkeypatch):
-    """The gids come from the drop-in, not from today's spool group: a site
-    that changed group AND turned the grant off must not leave the old group
-    holding the journal."""
+    """The gids come from the drop-in, so a node that had the grant loses it
+    at the upgrade, and a spool group changed since is revoked too."""
     monkeypatch.setattr(deploy, "_is_root", lambda: True)
     pass_prefix_checks(monkeypatch)
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
     root, _machine = _journal_tree(tmp_path)
     args = _args(tmp_path)
-    os.makedirs(args.tmpfiles_dir)
-    with open(_dropin(args), "w") as fh:
-        fh.write(deploy.render_journal_dropin(31337))
-    _granting(monkeypatch, on=False)
+    _write_old_dropin(args, 31337)
     with contextlib.redirect_stdout(io.StringIO()):
         assert deploy.system_execute(args) == 0
     assert ["rm", "-f", _dropin(args)] in calls
     assert deploy.journal_revoke_command({31337}, root) in calls
     assert not any(c[0] == "systemd-tmpfiles" for c in calls)
+    enable_at = calls.index(["systemctl", "enable", "--now", deploy.TIMER_UNIT])
+    assert calls.index(["rm", "-f", _dropin(args)]) > enable_at, \
+        "Layer 2 is armed before the revoke is tried"
 
 
-def test_a_changed_spool_group_revokes_only_the_old_gid(tmp_path, monkeypatch):
+def test_todays_spool_gid_is_revoked_too(tmp_path, monkeypatch):
+    """Before ADR-0044 a redeploy kept the grant for today's gid. Now that
+    gid is revoked like any other the drop-in names."""
     monkeypatch.setattr(deploy, "_is_root", lambda: True)
     pass_prefix_checks(monkeypatch)
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
     root, _machine = _journal_tree(tmp_path)
     args = _args(tmp_path)
-    os.makedirs(args.tmpfiles_dir)
-    with open(_dropin(args), "w") as fh:
-        fh.write(deploy.render_journal_dropin(31337))
-    _granting(monkeypatch)
+    # The gid the suite's preflight resolves the spool group to.
+    _write_old_dropin(args, os.getgid())
     with contextlib.redirect_stdout(io.StringIO()):
         assert deploy.system_execute(args) == 0
-    revokes = [c for c in calls if c[0] == "setfacl"]
-    assert revokes == [deploy.journal_revoke_command({31337}, root)]
+    assert [c for c in calls if c[0] == "setfacl"] == \
+        [deploy.journal_revoke_command({os.getgid()}, root)]
 
 
-def test_with_the_grant_off_and_no_dropin_nothing_touches_the_journal(
-        tmp_path, monkeypatch):
+def test_with_no_dropin_nothing_touches_the_journal(tmp_path, monkeypatch):
     monkeypatch.setattr(deploy, "_is_root", lambda: True)
     pass_prefix_checks(monkeypatch)
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
     _journal_tree(tmp_path)
-    _granting(monkeypatch, on=False)
     with contextlib.redirect_stdout(io.StringIO()):
         assert deploy.system_execute(_args(tmp_path)) == 0
     assert not any(c[0] in ("setfacl", "systemd-tmpfiles") for c in calls)
     assert not any(deploy.JOURNAL_DROPIN in " ".join(c) for c in calls)
+    assert not os.path.exists(_dropin(_args(tmp_path)))
 
 
-def test_a_dry_run_with_the_grant_on_shows_the_dropin_and_writes_nothing(
+def test_a_symlinked_journal_root_is_not_revoked_under(tmp_path, monkeypatch):
+    """A root-run recursive setfacl through a link would change the ACLs of
+    whatever the link names."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    os.symlink(str(elsewhere), str(tmp_path / "journal"))
+    args = _args(tmp_path)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert deploy.system_execute(args) == 0
+    assert ["rm", "-f", _dropin(args)] in calls
+    assert not any(c[0] == "setfacl" for c in calls), calls
+
+
+def test_a_dry_run_names_the_revoke_and_the_copy_and_writes_nothing(
         tmp_path, monkeypatch):
     pass_prefix_checks(monkeypatch)
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
-    _granting(monkeypatch)
+    root, _machine = _journal_tree(tmp_path)
     args = _args(tmp_path, dry_run=True)
+    _write_old_dropin(args, 31337)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         assert deploy.system_execute(args) == 0
-    assert not os.path.exists(args.tmpfiles_dir)
     text = out.getvalue()
-    assert "WHOLE journal" in text
-    assert deploy.render_journal_dropin(os.getgid()).splitlines()[-1] in text
-    assert "would write: %s" % _dropin(args) in text
+    assert "granted nothing on the journal (ADR-0044)" in text
+    assert os.path.exists(_dropin(args)), "a dry run removes nothing"
+    assert deploy.journal_revoke_command({31337}, root) in calls
+    for name in (deploy.COPY_SERVICE_UNIT, deploy.COPY_TIMER_UNIT):
+        assert "# --- %s ---" % os.path.join(args.unit_dir, name) in text
+        assert "would write: %s" % os.path.join(args.unit_dir, name) in text
+    assert not os.path.exists(args.unit_dir)
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -6634,67 +6538,6 @@ def test_a_symlinked_dropin_is_refused_before_anything_runs(
     assert target.read_text() == "group:1:\n"
 
 
-def test_uninstall_removes_the_dropin_and_revokes_its_gids(
-        tmp_path, monkeypatch):
-    monkeypatch.setattr(deploy, "_is_root", lambda: True)
-    prefix = str(tmp_path / "prefix")
-    pass_uninstall_checks(monkeypatch, prefix)
-    calls = []
-    monkeypatch.setattr(deploy, "run", recording_run(calls))
-    root, _machine = _journal_tree(tmp_path)
-    args = _args(tmp_path, prefix=prefix)
-    os.makedirs(args.tmpfiles_dir)
-    with open(_dropin(args), "w") as fh:
-        fh.write(deploy.render_journal_dropin(31337))
-    # Whatever the flag says now: the drop-in is the record of the grant.
-    _granting(monkeypatch, on=False)
-    with contextlib.redirect_stdout(io.StringIO()):
-        deploy.system_uninstall(args)
-    assert ["rm", "-f", _dropin(args)] in calls
-    assert deploy.journal_revoke_command({31337}, root) in calls
-
-
-@needs_acl
-def test_an_ungranted_journal_root_is_a_gap(tmp_path):
-    """The reader must traverse the root to reach this machine's directory,
-    so a grant on the directory and files alone is not a grant."""
-    root, machine_dir = _journal_tree(tmp_path)
-    gid = os.getgid()
-    _setfacl("-m", "g:%d:r-x,d:g:%d:r-x" % (gid, gid), machine_dir)
-    for name in os.listdir(machine_dir):
-        _setfacl("-m", "g:%d:r--" % gid, os.path.join(machine_dir, name))
-    gaps = deploy.journal_grant_gaps(gid, roots=(root,))
-    assert gaps and {path for path, _why in gaps} == {root}, gaps
-
-
-def test_an_unreadable_machine_id_is_a_gap_not_a_pass(tmp_path, monkeypatch):
-    """No machine id, no `%m` directory to prove the grant on -- which is not
-    the same as proving it."""
-    root, _machine_dir = _journal_tree(tmp_path)
-    monkeypatch.setattr(deploy, "MACHINE_ID_FILE", str(tmp_path / "absent"))
-    gaps = deploy.journal_grant_gaps(os.getgid(), roots=(root,))
-    assert [path for path, _why in gaps] == [str(tmp_path / "absent")], gaps
-
-
-def test_a_redeploy_with_the_grant_on_revokes_nothing(tmp_path, monkeypatch):
-    """The drop-in already names today's gid: nothing is stale, so nothing
-    is revoked -- a revoke there would strip the grant this deploy just
-    re-applied, and the gap check would then report it."""
-    monkeypatch.setattr(deploy, "_is_root", lambda: True)
-    pass_prefix_checks(monkeypatch)
-    calls = []
-    monkeypatch.setattr(deploy, "run", recording_run(calls))
-    _journal_tree(tmp_path)
-    args = _args(tmp_path)
-    os.makedirs(args.tmpfiles_dir)
-    with open(_dropin(args), "w") as fh:
-        fh.write(deploy.render_journal_dropin(os.getgid()))
-    _granting(monkeypatch)
-    with contextlib.redirect_stdout(io.StringIO()):
-        assert deploy.system_execute(args) == 0
-    assert not any(c[0] == "setfacl" for c in calls), calls
-
-
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_a_dropin_someone_else_owns_is_refused(tmp_path, monkeypatch, dry_run):
     """The ownership half of the leaf check: the drop-in's gids decide what a
@@ -6704,10 +6547,8 @@ def test_a_dropin_someone_else_owns_is_refused(tmp_path, monkeypatch, dry_run):
     calls = []
     monkeypatch.setattr(deploy, "run", recording_run(calls))
     args = _args(tmp_path, dry_run=dry_run)
-    os.makedirs(args.tmpfiles_dir)
+    _write_old_dropin(args, 31337)
     dropin = _dropin(args)
-    with open(dropin, "w") as fh:
-        fh.write(deploy.render_journal_dropin(31337))
     monkeypatch.setattr(
         deploy, "unowned_by",
         lambda root, uid=0: [deploy._unowned(root, deploy.UNOWNED_FOREIGN_UID,
@@ -6721,50 +6562,311 @@ def test_a_dropin_someone_else_owns_is_refused(tmp_path, monkeypatch, dry_run):
     assert not any(c[:2] == ["systemctl", "disable"] for c in calls)
 
 
-def _preview(tmp_path, monkeypatch):
-    pass_prefix_checks(monkeypatch)
-    monkeypatch.setattr(deploy, "run", recording_run([]))
-    _granting(monkeypatch)
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        assert deploy.system_execute(_args(tmp_path, dry_run=True)) == 0
-    return out.getvalue()
-
-
-def test_the_dry_run_says_when_exit_10_is_already_certain(tmp_path, monkeypatch):
-    """Exit 10 is a report after the install, not a refusal, but a missing
-    journal directory for this machine makes it certain -- and that is
-    knowable before anything is written, so the dry run says it."""
-    text = _preview(tmp_path, monkeypatch)
-    assert "install WILL exit 10" in text and "no journal directory" in text
-    assert "Layer 2 is still installed" in text
-
-
-def test_the_dry_run_says_when_the_machine_id_makes_exit_10_certain(
+def test_uninstall_removes_the_dropin_and_revokes_its_gids(
         tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    root, _machine = _journal_tree(tmp_path)
+    args = _args(tmp_path, prefix=prefix)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()):
+        deploy.system_uninstall(args)
+    assert ["rm", "-f", _dropin(args)] in calls
+    assert deploy.journal_revoke_command({31337}, root) in calls
+
+
+@needs_acl
+def test_the_revoke_takes_back_what_the_old_dropin_granted(tmp_path):
+    """End to end on a tree this user owns: the entries the old drop-in
+    made, access and default, are gone after the command the deploy runs.
+    Runs unprivileged: an owner may set ACLs on their own files."""
+    root, machine_dir = _journal_tree(tmp_path)
+    gid = os.getgid()
+    _setfacl("-m", "g:%d:r-x,d:g:%d:r-x" % (gid, gid), root, machine_dir)
+    for name in os.listdir(machine_dir):
+        _setfacl("-m", "g:%d:r--" % gid, os.path.join(machine_dir, name))
+    subprocess.run(deploy.journal_revoke_command({gid}, root), check=True)
+    listing = subprocess.run(["getfacl", "-R", "-p", "-n", root],
+                             capture_output=True, text=True).stdout
+    assert "group:%d:" % gid not in listing, listing
+
+
+def test_the_copy_units_share_nothing_with_the_reapers():
+    """ADR-0044: no ordering or dependency on walk-blocker.service, so a
+    stalled journal never delays a poll; and the copy runs bounded, from the
+    prefix, with the compiled journalctl."""
+    service, timer = deploy.render_copy_units("/p", "/s")
+    for word in ("After=", "Before=", "Wants=", "Requires=", "BindsTo=",
+                 "PartOf="):
+        assert not any(l.startswith(word) for l in service.splitlines()), word
+    assert deploy.SERVICE_UNIT not in [l.split("=", 1)[-1]
+                                       for l in service.splitlines()]
+    start = [l for l in service.splitlines() if l.startswith("ExecStart=")]
+    assert start == [
+        "ExecStart=%s --kill-after=%d %d %s /p/journal_copy.py --spool /s "
+        "--journalctl %s --timeout %d" % (
+            deploy.TRUSTED_TIMEOUT, deploy.JOURNAL_COPY_KILL_AFTER_S,
+            deploy.JOURNAL_COPY_TIMEOUT_S + deploy.JOURNAL_COPY_WRITE_S,
+            deploy.TRUSTED_PYTHON3, deploy.TRUSTED_JOURNALCTL,
+            deploy.JOURNAL_COPY_TIMEOUT_S)]
+    assert "OnCalendar=%s" % deploy.JOURNAL_COPY_SLOT in timer.splitlines()
+    assert deploy.JOURNAL_COPY_SLOT != deploy.TIMER_SLOT
+    budget = int(next(l for l in service.splitlines()
+                      if l.startswith("TimeoutStartSec=")).split("=")[1])
+    assert budget > deploy.JOURNAL_COPY_TIMEOUT_S + \
+        deploy.JOURNAL_COPY_WRITE_S + deploy.JOURNAL_COPY_KILL_AFTER_S, \
+        "systemd never cuts the copy off before its own timeout does"
+
+
+def test_an_install_writes_and_arms_the_copys_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    args = _args(tmp_path)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert deploy.system_execute(args) == 0
+    service, timer = deploy.render_copy_units(args.prefix, args.spool_dir)
+    with open(os.path.join(args.unit_dir, deploy.COPY_SERVICE_UNIT)) as fh:
+        assert fh.read() == service
+    with open(os.path.join(args.unit_dir, deploy.COPY_TIMER_UNIT)) as fh:
+        assert fh.read() == timer
+    reaper_at = calls.index(["systemctl", "enable", "--now", deploy.TIMER_UNIT])
+    copy_at = calls.index(["systemctl", "enable", "--now",
+                           deploy.COPY_TIMER_UNIT])
+    assert copy_at > reaper_at, "Layer 2 is armed first"
+    disarm = calls.index(["systemctl", "disable", "--now",
+                          deploy.COPY_TIMER_UNIT])
+    first_copy = calls.index(["install", "-d", "-m", "0700", args.prefix])
+    assert disarm < first_copy, "the copy is disarmed before its code is replaced"
+    target = os.path.join(args.prefix, "journal_copy.py")
+    assert any(c[:3] == ["install", "-m", "0644"] and c[-1] == target
+               for c in calls), "journal_copy.py is installed beside reaper.py"
+
+
+def test_a_live_copy_timer_stops_the_install(tmp_path, monkeypatch):
+    """It runs journal_copy.py from the prefix as root, so the payload is
+    not replaced underneath it."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(
+        calls, enabled_units=(deploy.COPY_TIMER_UNIT,)))
+    args = _args(tmp_path)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 7
+    assert deploy.COPY_TIMER_UNIT in err.getvalue()
+    assert ["install", "-d", "-m", "0700", args.prefix] not in calls
+
+
+def _failing_setfacl(calls, only_root=None):
+    """setfacl fails; with only_root, only the revoke under that root does,
+    and every other setfacl is recorded and succeeds."""
+    inner = recording_run(calls)
+
+    def fake(cmd, check=True, capture=True, dry_run=False, env=None):
+        if cmd[0] == "setfacl" and only_root not in (None, cmd[-1]):
+            return inner(cmd, check=check, capture=capture, dry_run=dry_run,
+                         env=env)
+        if cmd[0] == "setfacl":
+            calls.append(cmd)
+            if check:
+                raise SystemExit(1)
+            return subprocess.CompletedProcess(cmd, 1, "", "denied")
+        return inner(cmd, check=check, capture=capture, dry_run=dry_run,
+                     env=env)
+    return fake
+
+
+def test_a_failed_revoke_on_install_leaves_the_dropin_to_retry(
+        tmp_path, monkeypatch):
+    """R1.3: the drop-in is the only record of the granted gids. Removed
+    before a revoke that then failed, the next install would find nothing
+    to revoke and the grant would stay. Mutation: remove it first."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls))
     _journal_tree(tmp_path)
-    monkeypatch.setattr(deploy, "MACHINE_ID_FILE", str(tmp_path / "absent"))
-    text = _preview(tmp_path, monkeypatch)
-    assert "install WILL exit 10" in text and "absent" in text
+    args = _args(tmp_path)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            pytest.raises(SystemExit) as exc:
+        deploy.system_execute(args)
+    assert exc.value.code != 0
+    assert any(c[0] == "setfacl" for c in calls)
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert deploy.dropin_gids(_dropin(args)) == {31337}
 
 
-def test_a_present_machine_directory_predicts_nothing(tmp_path, monkeypatch):
+def test_a_failed_revoke_on_uninstall_leaves_the_dropin_and_exits_8(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls))
     _journal_tree(tmp_path)
-    assert "WILL exit 10" not in _preview(tmp_path, monkeypatch)
+    args = _args(tmp_path, prefix=prefix)
+    _write_old_dropin(args, 31337)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_uninstall(args) == 8
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert os.path.exists(_dropin(args))
+    assert "could not revoke the journal ACL" in err.getvalue()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can stat anything")
-def test_a_stat_this_user_cannot_make_is_not_a_prediction(tmp_path, monkeypatch):
-    """An unprivileged dry run that cannot look inside the root must say it
-    could not check, never that the install will fail."""
-    root, _machine_dir = _journal_tree(tmp_path)
-    os.chmod(root, 0o000)
-    try:
-        text = _preview(tmp_path, monkeypatch)
-    finally:
-        os.chmod(root, 0o755)
-    assert "WILL exit 10" not in text
-    assert "could not be checked" in text
+def _two_journal_roots(tmp_path, monkeypatch):
+    """Two roots, as JOURNAL_ROOTS has on a node: a removal of the drop-in
+    after the first root's revoke shows only when the second one fails."""
+    first, _ = _journal_tree(tmp_path)
+    second = tmp_path / "journal-volatile"
+    second.mkdir()
+    monkeypatch.setattr(deploy, "JOURNAL_ROOTS", (first, str(second)))
+    return first, str(second)
+
+
+def test_a_failed_second_revoke_on_install_leaves_the_dropin(
+        tmp_path, monkeypatch):
+    """Mutation: remove the drop-in inside the root loop."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    first, second = _two_journal_roots(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls, second))
+    args = _args(tmp_path)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            pytest.raises(SystemExit) as exc:
+        deploy.system_execute(args)
+    assert exc.value.code != 0
+    assert [c[-1] for c in calls if c[0] == "setfacl"] == [first, second]
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert deploy.dropin_gids(_dropin(args)) == {31337}
+
+
+def test_a_failed_second_revoke_on_uninstall_leaves_the_dropin(
+        tmp_path, monkeypatch):
+    """Mutation: remove the drop-in inside the root loop."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    first, second = _two_journal_roots(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(deploy, "run", _failing_setfacl(calls, second))
+    args = _args(tmp_path, prefix=prefix)
+    _write_old_dropin(args, 31337)
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(io.StringIO()):
+        assert deploy.system_uninstall(args) == 8
+    assert [c[-1] for c in calls if c[0] == "setfacl"] == [first, second]
+    assert ["rm", "-f", _dropin(args)] not in calls
+    assert os.path.exists(_dropin(args))
+
+
+def test_a_live_copy_service_stops_the_install(tmp_path, monkeypatch):
+    """R1.4: the copy's service runs journal_copy.py out of the prefix as
+    root, so one still activating keeps the payload where it is. Mutation:
+    drop COPY_SERVICE_UNIT from the units-down check."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    inner = recording_run(calls)
+
+    def activating(cmd, **kw):
+        if cmd == ["systemctl", "is-active", deploy.COPY_SERVICE_UNIT]:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 3, "activating\n", "")
+        return inner(cmd, **kw)
+
+    monkeypatch.setattr(deploy, "run", activating)
+    args = _args(tmp_path)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(args) == 7
+    assert deploy.COPY_SERVICE_UNIT in err.getvalue()
+    assert ["install", "-d", "-m", "0700", args.prefix] not in calls
+
+
+def test_a_copy_timer_that_will_not_arm_is_ranked_not_raised(
+        tmp_path, monkeypatch):
+    """Layer 2 is already armed; the revoke still runs; the copy's command
+    status is the exit."""
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    pass_prefix_checks(monkeypatch)
+    calls = []
+    inner = recording_run(calls)
+
+    def failing(cmd, **kw):
+        if cmd == ["systemctl", "enable", "--now", deploy.COPY_TIMER_UNIT]:
+            raise SystemExit(5)
+        return inner(cmd, **kw)
+
+    monkeypatch.setattr(deploy, "run", failing)
+    journal = []
+    monkeypatch.setattr(deploy, "journal_step",
+                        lambda args, env=None: journal.append(args) or 0)
+    err = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(err):
+        assert deploy.system_execute(_args(tmp_path)) == 5
+    assert len(journal) == 1, "the revoke was skipped"
+    assert "Layer 2 is running" in err.getvalue()
+
+
+def test_uninstall_takes_down_and_removes_the_copys_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "_is_root", lambda: True)
+    prefix = str(tmp_path / "prefix")
+    pass_uninstall_checks(monkeypatch, prefix)
+    calls = []
+    monkeypatch.setattr(deploy, "run", recording_run(calls))
+    args = _args(tmp_path, prefix=prefix)
+    with contextlib.redirect_stdout(io.StringIO()):
+        deploy.system_uninstall(args)
+    assert ["systemctl", "disable", "--now", deploy.COPY_TIMER_UNIT] in calls
+    assert ["systemctl", "stop", deploy.COPY_SERVICE_UNIT] in calls
+    for name in (deploy.COPY_SERVICE_UNIT, deploy.COPY_TIMER_UNIT):
+        assert ["rm", "-f", os.path.join(args.unit_dir, name)] in calls
+    helper_at = next(i for i, c in enumerate(calls) if c[-1] == "--uninstall")
+    assert calls.index(["systemctl", "stop", deploy.COPY_SERVICE_UNIT]) \
+        < helper_at
+
+
+def test_verify_reports_each_unit_beside_its_rendering(tmp_path):
+    args = _args(tmp_path)
+    os.makedirs(args.unit_dir)
+    units = dict(deploy.all_units(args.prefix, args.spool_dir))
+    with open(os.path.join(args.unit_dir, deploy.SERVICE_UNIT), "w") as fh:
+        fh.write(units[deploy.SERVICE_UNIT])
+    with open(os.path.join(args.unit_dir, deploy.COPY_TIMER_UNIT), "w") as fh:
+        fh.write(units[deploy.COPY_TIMER_UNIT] + "# edited\n")
+    lines = dict(line.rsplit(": ", 1) for line in
+                 deploy.unit_lines(args.prefix, args.spool_dir, args.unit_dir))
+    path = lambda name: os.path.join(args.unit_dir, name)
+    assert lines[path(deploy.SERVICE_UNIT)] == "as this build renders it"
+    assert lines[path(deploy.TIMER_UNIT)] == "ABSENT"
+    assert lines[path(deploy.COPY_SERVICE_UNIT)] == "ABSENT"
+    assert lines[path(deploy.COPY_TIMER_UNIT)] == \
+        "DIFFERS from what this build renders"
+
+
+def test_the_copys_spool_names_agree_with_journal_copy_py():
+    with open(os.path.join(ROOT, "node", "journal_copy.py")) as fh:
+        text = fh.read()
+    assert '\nCOPY_NAME = "%s"\n' % deploy.LAYER1_COPY_NAME in text
+    assert '\nSTATE_NAME = "%s"\n' % deploy.LAYER1_COPY_STATE_NAME in text
+    for name in (deploy.LAYER1_COPY_NAME, deploy.LAYER1_COPY_NAME + ".1",
+                 deploy.LAYER1_COPY_STATE_NAME,
+                 deploy.LAYER1_COPY_STATE_NAME + ".tmp"):
+        assert name in deploy.INSTALLER_OWNED_SPOOL_NAMES, name
 
 
 # --------------------------------------------------------------------------
@@ -7120,21 +7222,6 @@ def test_the_post_install_message_lists_extra_readers_and_is_silent_otherwise(
     assert "user audrey can read the spool (access ACL)" in out
 
 
-def test_a_journal_acl_this_cannot_parse_is_a_gap_not_a_traceback(
-        tmp_path, monkeypatch):
-    """#80's shared parser: a header or length it does not know used to
-    escape _grant_gap as struct.error. Mutation: delete the
-    `except AclUnreadable` clause and this raises."""
-    path = str(tmp_path / "entry")
-    open(path, "w").close()
-    monkeypatch.setattr(
-        deploy.os, "getxattr",
-        lambda p, n, follow_symlinks=True: b"\x02\x00\x00\x00\x01")
-    why = deploy._grant_gap(path, deploy._ACL_ACCESS, os.getgid(),
-                            deploy._ACL_READ)
-    assert why == "the posix_acl_access ACL could not be parsed", why
-
-
 
 # --------------------------------------------------------------------------
 # the agent hook's managed-settings drop-in (ADR-0036)
@@ -7245,8 +7332,8 @@ def _failing_agent_step(failure):
 def test_a_failed_agent_step_still_runs_the_journal_step(
         tmp_path, monkeypatch, failure, status, installer_rc):
     """The agent step runs after the timer is armed, and a failure in it
-    is ranked, not raised: the journal step's grant and revoke still run,
-    and a required hook's failed proof (4) still outranks it."""
+    is ranked, not raised: the journal step's revoke still runs, and a
+    required hook's failed proof (4) still outranks it."""
     monkeypatch.setattr(deploy, "_is_root", lambda: True)
     pass_prefix_checks(monkeypatch)
     monkeypatch.setattr(deploy, "run", recording_run([], installer_rc=installer_rc))

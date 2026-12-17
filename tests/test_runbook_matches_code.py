@@ -100,9 +100,12 @@ def test_the_runbook_lists_the_journal_revocation_the_uninstall_performs():
     body = body[body.index("def system_uninstall("):]
     assert "journal_revoke_command(" in body and '"rm", "-f", dropin' in body
     para = _uninstall_paragraph()
-    assert ("removes the journal drop-in under `[install].tmpfiles_dir` and "
-            "revokes, under each journal directory that exists, the read it "
-            "granted to the gids it records (ADR-0026)") in para
+    assert ("revokes, under each journal directory that exists, the read "
+            "an earlier payload's journal drop-in under "
+            "`[install].tmpfiles_dir` granted to the gids it records, and "
+            "removes that drop-in only after every revoke has succeeded, "
+            "leaving one that records no gid alone (ADR-0026, "
+            "ADR-0044)") in para
 
 
 def test_the_runbook_lists_the_agent_dropin_the_uninstall_removes():
@@ -123,7 +126,7 @@ def test_the_runbook_lists_the_agent_dropin_the_uninstall_removes():
 
 def test_the_runbook_says_what_system_does_with_the_agent_dropin():
     body = _read(DEPLOY_PY)
-    step = body[body.index("def agent_step("):body.index("# the journal grant")]
+    step = body[body.index("def agent_step("):body.index("# the withdrawn journal grant")]
     assert "write_unit(path, render_agent_dropin(" in step
     assert "elif agent_dropin_is_ours(path):" in step
     text = _joined(_read(OPERATING))

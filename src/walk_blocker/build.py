@@ -17,6 +17,8 @@ Payload layout:
     docs/what-to-run-instead.md  the users' page, rendered from node/docs/ and site.toml
     search_rules.py         the rule table, verbatim (the reaper imports it)
     survey.py               node/survey.py, verbatim
+    journal_copy.py         node/journal_copy.py, verbatim: Layer 1's records into
+                            the spool (ADR-0044); imports reaper.py as a sibling
     walk-job                node/walk-job, stamped from [slurm] and the bfs pin
     reaper.py               node/reaper.py, stamped from [reaper] and [filesystems]
     shim/install.sh         node/shim/install.sh, stamped from [install], [hooks], the mount policy
@@ -159,6 +161,7 @@ def render_payload(site, site_bytes, version):
     for rel, source in (
             ("search_rules.py", paths.rules_file()),
             ("survey.py", os.path.join(node, "survey.py")),
+            ("journal_copy.py", os.path.join(node, "journal_copy.py")),
             ("shim/measure.sh", os.path.join(node, "shim", "measure.sh")),
             ("shim/measure-flags.sh", os.path.join(node, "shim", "measure-flags.sh"))):
         put(rel, _verbatim(rel, source))

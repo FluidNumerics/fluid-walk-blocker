@@ -192,7 +192,9 @@ def test_defaults_fill_a_minimal_site():
         # which service groups may hold a spool ancestor, are not guesses.
         "install": {"spool_group": "wbaudit", "trusted_groups": []},
         "slurm": {"partition": "p"},
-        "timer": {"on_calendar": "*:00:30"},
+        "timer": {"on_calendar": "*:00:30",
+                  # ADR-0044: the copy's slot has no default either.
+                  "journal_copy_on_calendar": "*:05:40"},
         # The reaper's action has no default either (ADR-0037).
         "reaper": {"action": "report"},
         # ADR-0036: whether the site runs Claude Code is the site's to say,
@@ -554,14 +556,25 @@ def test_a_load_error_is_worded_by_its_class():
     assert config.describe_load_error(site, ValueError("Invalid statement")) == "site.toml: Invalid statement"
 
 
-def test_journal_readable_defaults_off_and_tmpfiles_dir_is_admin_owned():
-    """ADR-0026: the whole-journal grant is opt-in, and the drop-in's
-    directory is one of the two an administrator owns."""
+@pytest.mark.parametrize("value", [True, False])
+def test_journal_readable_is_refused_whatever_its_value(value):
+    """ADR-0044 withdrew the whole-journal grant. `false` is refused as well
+    as `true`: a line the build would ignore reads as a choice still open."""
     data = load_example_dict()
-    del data["install"]["journal_readable"]
+    data["install"]["journal_readable"] = value
+    with pytest.raises(config.ConfigError) as exc:
+        config.from_dict(data)
+    assert exc.value.path == "install.journal_readable"
+    assert "ADR-0044" in str(exc.value)
+
+
+def test_tmpfiles_dir_is_still_read_and_admin_owned():
+    """Every deploy removes a drop-in a previous payload wrote there, so the
+    path stays, with its default and its two permitted values."""
+    data = load_example_dict()
+    assert "journal_readable" not in data["install"]
     del data["install"]["tmpfiles_dir"]
     site = config.from_dict(data)
-    assert site.lookup("install.journal_readable") is False
     assert site.lookup("install.tmpfiles_dir") == "/etc/tmpfiles.d"
     data = load_example_dict()
     data["install"]["tmpfiles_dir"] = "/usr/lib/tmpfiles.d"
@@ -569,19 +582,30 @@ def test_journal_readable_defaults_off_and_tmpfiles_dir_is_admin_owned():
         config.from_dict(data)
 
 
-@pytest.mark.parametrize("group", sorted(config.JOURNAL_GROUPS))
-def test_journal_readable_refuses_a_group_systemd_already_grants(group):
-    """Revoking the drop-in's grant for one of these would strip systemd's
-    own. Off, the same group is fine -- except root, refused on its own."""
+def test_the_journal_copy_slot_is_required():
+    """ADR-0044, ADR-0017: the copy's cadence depends on the node's journal
+    retention, so it has no default to drift from."""
     data = load_example_dict()
-    data["install"]["spool_group"] = group
-    data["install"]["journal_readable"] = True
+    del data["timer"]["journal_copy_on_calendar"]
+    with pytest.raises(jsonschema.ValidationError):
+        config.from_dict(data)
+
+
+def test_the_journal_copy_may_not_share_the_reapers_slot():
+    data = load_example_dict()
+    data["timer"]["journal_copy_on_calendar"] = data["timer"]["on_calendar"]
     with pytest.raises(config.ConfigError) as exc:
         config.from_dict(data)
-    assert exc.value.path in ("install.journal_readable", "install.spool_group")
-    if group != "root":
-        data["install"]["journal_readable"] = False
+    assert exc.value.path == "timer.journal_copy_on_calendar"
+
+
+def test_a_malformed_journal_copy_slot_is_named_by_its_own_key():
+    data = load_example_dict()
+    data["timer"]["journal_copy_on_calendar"] = "every ten minutes"
+    with pytest.raises((config.ConfigError, jsonschema.ValidationError)) as exc:
         config.from_dict(data)
+    if isinstance(exc.value, config.ConfigError):
+        assert exc.value.path == "timer.journal_copy_on_calendar"
 
 
 def test_login_units_are_read_as_a_map_of_unit_leaf_to_label():

@@ -35,9 +35,6 @@ SINGLE_COMPONENT_OK = frozenset([
     "filesystems.mounts[].path",    # `/home`, `/scratch` are mount points
 ])
 
-# Groups systemd's shipped tmpfiles.d/systemd.conf grants the journal to, or
-# that own it. `install.journal_readable` refuses a spool group among them.
-JOURNAL_GROUPS = frozenset(["adm", "wheel", "systemd-journal", "root"])
 
 # systemd's named calendar shortcuts. Anything else needs a digit or a `*`
 # somewhere; this is the portable floor under `systemd-analyze calendar`,
@@ -315,17 +312,17 @@ def check_semantics(schema, data):
                           "the account that has to decide --kill. Name the "
                           "group of the people who read the trail (ADR-0025)")
 
-    # systemd's own tmpfiles rules grant these the journal already, so the
-    # drop-in would add nothing -- and revoking it, on uninstall or on turning
-    # the grant off, would strip systemd's grant with it.
-    if (data["install"]["journal_readable"]
-            and data["install"]["spool_group"] in JOURNAL_GROUPS):
+    # Withdrawn, and refused whatever its value (ADR-0044). `false` is
+    # refused too: the key no longer decides anything, and a line that reads
+    # as a decision the build ignores is how a site comes to believe the
+    # grant is still a choice. Every deploy revokes a grant a previous
+    # payload made, so deleting the line loses nothing.
+    if "journal_readable" in data["install"]:
         raise ConfigError("install.journal_readable",
-                          "%r already reads the journal by systemd's own "
-                          "grant; the drop-in would add nothing, and removing "
-                          "it would revoke systemd's grant too. Leave "
-                          "journal_readable off (ADR-0026)"
-                          % data["install"]["spool_group"])
+                          "withdrawn by ADR-0044: Layer 1's records are "
+                          "copied into the spool, which spool_group reads, "
+                          "and every deploy revokes a journal grant a "
+                          "previous payload made. Delete the line")
 
     timer = data["timer"]
     floor = timer_floor(data)
@@ -336,6 +333,17 @@ def check_semantics(schema, data):
                           "max_kills * (kill_grace_s + 1)"
                           % (timer["timeout_start_sec"], floor))
     _check_calendar(timer["on_calendar"])
+    _check_calendar(timer["journal_copy_on_calendar"],
+                    "timer.journal_copy_on_calendar")
+    # The copy shares nothing with the reaper's unit (ADR-0044); firing on
+    # the same expression would put the two in the same slot all the same.
+    # Only the literal spelling is compared: two spellings of one schedule
+    # are the site's to avoid.
+    if timer["journal_copy_on_calendar"].strip() == timer["on_calendar"].strip():
+        raise ConfigError("timer.journal_copy_on_calendar",
+                          "%r is the reaper's own slot; choose a minute and "
+                          "second clear of it (ADR-0044)"
+                          % timer["journal_copy_on_calendar"])
 
 
 def timer_floor(data):
@@ -345,10 +353,10 @@ def timer_floor(data):
     return int(floor) if float(floor).is_integer() else floor
 
 
-def _check_calendar(expr):
+def _check_calendar(expr, key="timer.on_calendar"):
     words = expr.strip().lower()
     if words not in _CALENDAR_WORDS and not re.search(r"[0-9*]", expr):
-        raise ConfigError("timer.on_calendar", "%r is not a systemd calendar "
+        raise ConfigError(key, "%r is not a systemd calendar "
                           "expression (no digit, no `*`, not a named shortcut)"
                           % expr)
     tool = shutil.which("systemd-analyze")
@@ -361,7 +369,7 @@ def _check_calendar(expr):
         return  # advisory: an unusable systemd-analyze is not a config fault
     if run.returncode != 0:
         detail = (run.stderr or run.stdout).strip().splitlines()
-        raise ConfigError("timer.on_calendar", "systemd-analyze rejects %r: %s"
+        raise ConfigError(key, "systemd-analyze rejects %r: %s"
                           % (expr, detail[-1] if detail else "exit %d" % run.returncode))
 
 
