@@ -283,7 +283,7 @@ def append_rows(fd, rows):
                        dst_dir_fd=fd)
     except FileNotFoundError:
         pass
-    entry = os.open(COPY_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT
+    entry = os.open(COPY_NAME, os.O_RDWR | os.O_APPEND | os.O_CREAT
                     | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                     0o640, dir_fd=fd)
     with os.fdopen(entry, "a", encoding="utf-8") as fh:
@@ -294,6 +294,12 @@ def append_rows(fd, rows):
         # Explicit, as the trail's: a default ACL on the spool suppresses
         # the umask, and the group comes from the spool's setgid bit.
         os.fchmod(fh.fileno(), 0o640)
+        # A short write (a full spool, or a crash before the sync) can leave
+        # a partial last line; the batch is copied again from the saved
+        # cursor, so start it on a line of its own.
+        if (info.st_size > 0
+                and os.pread(fh.fileno(), 1, info.st_size - 1) != b"\n"):
+            fh.write("\n")
         for row in rows:
             fh.write(json.dumps(dict(row, version=__version__),
                                 sort_keys=True) + "\n")
