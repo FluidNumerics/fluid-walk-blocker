@@ -43,7 +43,7 @@ The oldest entry is the whole merged journal's, so a `gap` row detects only
 whole-journal rotation: under `SplitMode=uid` one user's file can rotate
 records away while another file still holds an older entry, and no row is
 written (ADR-0044). And `discarded`, which opens the file after a rotation
-that deleted the older generation, naming the first and last `ts` that
+that deleted the older generation, naming the earliest and latest record `ts` that
 generation held: any account can log under the tag, so a flood can push
 records out of both generations, and the loss is written down rather than
 read as silence.
@@ -407,15 +407,20 @@ def load_state(fd):
     return state, None
 
 
-def _first_ts(lines):
+def _entry_times(lines):
+    """The `ts` of every entry row among `lines`. Coverage rows carry no
+    `cursor` and are stamped with the time of the run, not of a record, so
+    they say nothing about which records a generation held."""
+    times = []
     for line in lines:
         try:
             row = json.loads(line.decode("utf-8"))
         except (ValueError, UnicodeDecodeError, RecursionError):
             continue
-        if isinstance(row, dict) and isinstance(row.get("ts"), str):
-            return row["ts"]
-    return None
+        if (isinstance(row, dict) and "cursor" in row
+                and isinstance(row.get("ts"), str)):
+            times.append(row["ts"])
+    return times
 
 
 def generation_span(fd, name):
@@ -441,9 +446,11 @@ def generation_span(fd, name):
         return (None, None)
     finally:
         os.close(entry)
-    # A line cut by either window does not parse and is skipped.
-    return (_first_ts(head.split(b"\n")),
-            _first_ts(reversed(tail.split(b"\n"))))
+    # A line cut by either window does not parse and is skipped. The `ts`
+    # are all ISO 8601 UTC in one format, so they order as text.
+    first = _entry_times(head.split(b"\n"))
+    last = _entry_times(tail.split(b"\n"))
+    return (min(first) if first else None, max(last) if last else None)
 
 
 def append_rows(fd, rows):

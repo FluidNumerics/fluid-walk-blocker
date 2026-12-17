@@ -787,7 +787,7 @@ Three habits when reading it:
   another file still holds an older entry, and no row is written, so no
   `gap` row does not prove nothing was lost. A `"event": "discarded"` row
   opens the file after a rotation that deleted the older generation,
-  `layer1-audit.jsonl.1`, and names the first and last `ts` that
+  `layer1-audit.jsonl.1`, and names the earliest and latest record `ts` that
   generation held (`null` where they could not be read): the records
   between them are gone from the spool. Any account can log under the
   tag, so a flood can force such a rotation.

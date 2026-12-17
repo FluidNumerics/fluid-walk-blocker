@@ -576,14 +576,18 @@ def test_a_rotation_that_deletes_a_generation_writes_down_its_span(
     assert _run(jc, spool, journal)[0] == 0, "under the bound again"
     assert not any(r.get("event") == "discarded" for r in _rows(spool))
     doomed = _rows(spool, "layer1-audit.jsonl.1")
-    assert len(doomed) == 2
+    # The generation opens with a coverage row, stamped with the run's time,
+    # which is later than any record's here; the span is the records'.
+    assert doomed[0]["event"] == "copy_started"
+    entries = [r for r in doomed if "cursor" in r]
+    assert entries
     journal.set([_entry(n) for n in (1, 2, 3, 4)])
     assert _run(jc, spool, journal)[0] == 0
     first = _rows(spool)[0]
     assert first["event"] == "discarded"
-    assert first["discarded_first_ts"] == doomed[0]["ts"]
-    assert first["discarded_last_ts"] == doomed[-1]["ts"]
-    assert first["discarded_first_ts"] != first["discarded_last_ts"]
+    assert first["discarded_first_ts"] == entries[0]["ts"]
+    assert first["discarded_last_ts"] == entries[-1]["ts"]
+    assert first["discarded_first_ts"] <= first["discarded_last_ts"]
     assert _rows(spool)[1]["cursor"] == "s=abc;i=4"
 
 
