@@ -30,6 +30,9 @@ cursor it saved last time and appends one row per entry to
     message    instead of `record`, with `unparsed: true`, when `MESSAGE` is
                not a JSON object -- logger(1) truncates a long one -- or
                holds a number JSON cannot carry (NaN, Infinity, 1e999)
+    message_truncated
+               true beside `unparsed` when `MESSAGE` ran past the shim's own
+               8 KiB bound and only its first MESSAGE_MAX_BYTES were kept
 
 Two rows say what span the file covers: `copy_started` on the first run (or
 after a state file that could not be read), naming the oldest entry the
@@ -89,6 +92,13 @@ STATE_NAME = "layer1-copy.state"
 # What logger(1) tags Layer 1's records with: the shim's escape hatch and
 # refusals, and the relink's reports (ADR-0012).
 IDENTIFIER = "walk-blocker"
+
+# The most of one MESSAGE a row keeps, in bytes: the shim's own bound,
+# SG_LOG_SIZE, which it passes to `logger --size`, so every record the shim
+# writes fits whole. Anything longer was not written by the shim, and any
+# account can send a MESSAGE of any size through journald's native protocol;
+# a test pins this against the shim (ADR-0044).
+MESSAGE_MAX_BYTES = 8192
 
 
 STATE_ABSENT = "absent"
@@ -241,8 +251,15 @@ def entry_row(entry):
         "cursor": entry["__CURSOR"],
     }
     message = _single(entry.get("MESSAGE"))
-    parsed = None
+    truncated = False
     if isinstance(message, str):
+        raw = message.encode("utf-8", "replace")
+        if len(raw) > MESSAGE_MAX_BYTES:
+            # Cut on a byte count, dropping a character the cut splits.
+            message = raw[:MESSAGE_MAX_BYTES].decode("utf-8", "ignore")
+            truncated = True
+    parsed = None
+    if isinstance(message, str) and not truncated:
         try:
             # Python's decoder accepts NaN, Infinity and an overflowing
             # 1e999, and its encoder writes them back as tokens outside JSON,
@@ -259,6 +276,8 @@ def entry_row(entry):
     else:
         row["message"] = message if isinstance(message, str) else None
         row["unparsed"] = True
+        if truncated:
+            row["message_truncated"] = True
     return row
 
 

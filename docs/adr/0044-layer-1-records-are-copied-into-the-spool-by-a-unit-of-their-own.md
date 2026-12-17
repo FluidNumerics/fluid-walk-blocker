@@ -1,6 +1,7 @@
 # ADR-0044: Layer 1's records are copied into the spool by a unit of their own, and the whole-journal grant is withdrawn
 
 **Status:** accepted, 2026-12-15
+The Decision's sentence on a `MESSAGE` past the shim's bound was added when issue #329 was decided, replacing nothing. Nothing moved.
 **Narrows:** ADR-0026, "`[install].journal_readable` (default off) grants `[install].spool_group` read on the systemd journal."
 **Evidence:** held privately by Fluid Numerics, keyed ADR-0044 — see `docs/evidence.md`
 
@@ -84,7 +85,9 @@ Each copied row carries the journal's trusted fields: `uid` from `_UID`,
 `pid` from `_PID`, `ts` from `__REALTIME_TIMESTAMP`, and `cursor` from
 `__CURSOR`, beside the shim's own record parsed from `MESSAGE` under
 `record`. A `MESSAGE` that is not a JSON object is kept as a string under
-`message`, with `unparsed: true`. The saved position and its timestamp are
+`message`, with `unparsed: true`. A `MESSAGE` longer than the shim's own
+bound, `SG_LOG_SIZE` (8 KiB), was not written by the shim, so it is cut to
+that many bytes and kept the same way, with `message_truncated: true`. The saved position and its timestamp are
 in `<spool>/layer1-copy.state`, replaced by rename only after the rows it
 covers are written and synced. A run that finds the journal's oldest
 retained entry newer than the saved position appends one `gap` row naming

@@ -279,6 +279,43 @@ def test_a_record_over_4096_bytes_is_copied_whole(jc, spool, journal):
     assert row["record"] == record
 
 
+def test_a_message_past_the_shims_bound_is_cut_and_flagged(jc, spool, journal):
+    """Any account can send a MESSAGE of any size through journald's native
+    protocol (#329). A row keeps the shim's own bound of it, and says so."""
+    record = {"action": "refused", "pad": "\u00e9" * 6000}
+    message = json.dumps(record, ensure_ascii=False)
+    assert len(message.encode()) > jc.MESSAGE_MAX_BYTES
+    journal.set([_entry(1, message=message)])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["unparsed"] is True and row["message_truncated"] is True
+    assert "record" not in row
+    assert message.startswith(row["message"])
+    kept = len(row["message"].encode())
+    assert jc.MESSAGE_MAX_BYTES - 1 <= kept <= jc.MESSAGE_MAX_BYTES
+
+
+def test_a_message_at_the_shims_bound_is_copied_whole(jc, spool, journal):
+    record = {"action": "refused", "pad": ""}
+    record["pad"] = "x" * (jc.MESSAGE_MAX_BYTES - len(json.dumps(record)))
+    message = json.dumps(record)
+    assert len(message.encode()) == jc.MESSAGE_MAX_BYTES
+    journal.set([_entry(1, message=message)])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["record"] == record and "message_truncated" not in row
+
+
+def test_the_cap_is_the_shims_own_log_size():
+    with open(os.path.join(paths.node_dir(), "shim", "guard.sh.in")) as fh:
+        shim = fh.read()
+    with open(COPY_SOURCE) as fh:
+        copy_text = fh.read()
+    import re
+    size = re.search(r"^SG_LOG_SIZE=(\d+)$", shim, re.M).group(1)
+    assert "MESSAGE_MAX_BYTES = %s\n" % size in copy_text
+
+
 @pytest.mark.parametrize("before, torn", [
     ([{"cursor": "s=abc;i=1"}], '{"cursor": "s=abc;i=2", "rec'),
     # A first row cut after one byte leaves a one-byte file.
