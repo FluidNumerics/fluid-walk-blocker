@@ -74,7 +74,7 @@ A refusal is different: it is recorded in your own journal, which you can
 read for as long as the node's journal keeps it. On a busy node that may be
 less than a day.
 
-    journalctl -t walk-blocker -o json
+    journalctl -t walk-blocker --all -o json
 
 ### How to avoid it next time
 
@@ -168,7 +168,7 @@ metadata operations reach the same storage from a different client. Raise
     WALK_BLOCKER_UNSCOPED=1 COMMAND
 
 The guard is advisory: an absolute path bypasses it outright. The variable
-exists so that an override is recorded (`journalctl -t walk-blocker -o
+exists so that an override is recorded (`journalctl -t walk-blocker --all -o
 json`) rather than invisible. If you reach for it routinely, this page is
 missing your case — say so rather than working around it quietly.
 

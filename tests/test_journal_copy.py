@@ -64,7 +64,9 @@ def _entry(n, uid=1000, message=None, usec=None):
 class FakeJournal(object):
     """A journalctl stand-in. `entries` are the walk-blocker entries,
     oldest first; `oldest_usec` is the oldest entry of any kind (None for an
-    empty journal). `fail` makes every call exit 1; `sleep` makes it hang."""
+    empty journal). `fail` makes every call exit 1; `sleep` makes it hang.
+    `stall_after` hangs the record read after printing that many entries;
+    `fail_after` makes it exit 1 after printing all of them."""
 
     def __init__(self, tmp_path):
         self.dir = tmp_path / "fakejournal"
@@ -97,21 +99,31 @@ class FakeJournal(object):
                     cursors = [r["__CURSOR"] for r in rows]
                     rows = rows[cursors.index(after[0]) + 1:] \\
                         if after[0] in cursors else rows
-                for r in rows:
+                for i, r in enumerate(rows):
+                    if i == data.get("stall_after"):
+                        sys.stdout.flush()
+                        time.sleep(30)
                     if "--all" not in args and "-a" not in args:
                         # journalctl prints a field of 4096 bytes or more
                         # as null unless --all is given.
                         r = dict((k, None if len(v.encode()) >= 4096 else v)
                                  for k, v in r.items())
                     print(json.dumps(r))
+                if data.get("fail_after"):
+                    sys.stdout.flush()
+                    sys.stderr.write("Failed to read journal\\n")
+                    sys.exit(1)
                 ''' % (str(self.data), str(self.argv_log))))
         os.chmod(self.path, 0o755)
         self.set([], oldest_usec=_at(1764))
 
-    def set(self, entries, oldest_usec=_at(1764), fail=False, sleep=0):
+    def set(self, entries, oldest_usec=_at(1764), fail=False, sleep=0,
+            stall_after=None, fail_after=False):
         with open(self.data, "w") as fh:
             json.dump({"entries": entries, "oldest_usec": oldest_usec,
-                       "fail": fail, "sleep": sleep}, fh)
+                       "fail": fail, "sleep": sleep,
+                       "stall_after": stall_after,
+                       "fail_after": fail_after}, fh)
 
     def calls(self):
         if not self.argv_log.exists():
@@ -242,6 +254,30 @@ def test_a_message_that_is_not_one_json_object_is_kept_unparsed(
     assert row["message"] == (message if expected is None else expected)
 
 
+@pytest.mark.parametrize("message", [
+    '{"action": "refused", "n": NaN}',
+    '{"action": "refused", "n": Infinity}',
+    '{"action": "refused", "n": -Infinity}',
+    '{"action": "refused", "n": 1e999}',
+])
+def test_a_record_with_a_number_json_cannot_carry_is_kept_unparsed(
+        jc, spool, journal, message):
+    """json.loads accepts these and json.dumps writes them back as tokens a
+    strict JSON reader refuses (#327). Every line of the copy must parse
+    strictly."""
+    journal.set([_entry(1, message=message), _entry(2)])
+    assert _run(jc, spool, journal)[0] == 0
+    with open(os.path.join(spool, "layer1-audit.jsonl")) as fh:
+        lines = fh.read().splitlines()
+
+    def strict(token):
+        raise ValueError(token)
+
+    rows = [json.loads(l, parse_constant=strict) for l in lines]
+    assert rows[1]["unparsed"] is True and rows[1]["message"] == message
+    assert rows[2]["record"]["n"] == 2
+
+
 def test_a_record_over_4096_bytes_is_copied_whole(jc, spool, journal):
     """journalctl prints a field over 4096 bytes as null without --all, and
     a shim record can run to 8 KiB."""
@@ -253,6 +289,79 @@ def test_a_record_over_4096_bytes_is_copied_whole(jc, spool, journal):
     row = _rows(spool)[-1]
     assert "unparsed" not in row, row
     assert row["record"] == record
+
+
+def test_a_message_past_the_shims_bound_is_cut_and_flagged(jc, spool, journal):
+    """Any account can send a MESSAGE of any size through journald's native
+    protocol (#329). A row keeps the shim's own bound of it, and says so."""
+    record = {"action": "refused", "pad": "\u00e9" * 6000}
+    message = json.dumps(record, ensure_ascii=False)
+    assert len(message.encode()) > jc.MESSAGE_MAX_BYTES
+    journal.set([_entry(1, message=message)])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["unparsed"] is True and row["message_truncated"] is True
+    assert "record" not in row
+    assert message.startswith(row["message"])
+    kept = len(row["message"].encode())
+    assert jc.MESSAGE_MAX_BYTES - 1 <= kept <= jc.MESSAGE_MAX_BYTES
+
+
+def test_a_byte_array_message_is_measured_in_its_own_bytes(
+        jc, spool, journal):
+    """journalctl prints a MESSAGE that is not UTF-8 as its bytes. Each
+    invalid byte becomes a three-byte U+FFFD when decoded, so measuring the
+    decoded text cut a 3030-byte Latin-1 record."""
+    raw = b'{"action": "refused", "pad": "' + b"\xe9" * 2998 + b'"}'
+    assert len(raw) == 3030
+    journal.set([_entry(1, message=list(raw))])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert "message_truncated" not in row and "unparsed" not in row, row
+    assert row["record"]["action"] == "refused"
+
+
+def test_a_byte_array_message_past_the_bound_is_still_cut(jc, spool, journal):
+    raw = b"\xe9" * (jc.MESSAGE_MAX_BYTES + 1)
+    journal.set([_entry(1, message=list(raw))])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["message_truncated"] is True and row["unparsed"] is True
+    assert row["message"] == "\ufffd" * jc.MESSAGE_MAX_BYTES
+
+
+def test_a_byte_array_message_is_cut_on_bytes_not_characters(
+        jc, spool, journal):
+    """9001 raw bytes that decode to 3001 characters: a cap that counted
+    decoded characters would keep it whole."""
+    raw = "\u20ac".encode("utf-8") * 3000 + b"\xff"
+    assert len(raw) == 9001
+    assert len(raw.decode("utf-8", "replace")) == 3001
+    journal.set([_entry(1, message=list(raw))])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["unparsed"] is True and row["message_truncated"] is True
+
+
+def test_a_message_at_the_shims_bound_is_copied_whole(jc, spool, journal):
+    record = {"action": "refused", "pad": ""}
+    record["pad"] = "x" * (jc.MESSAGE_MAX_BYTES - len(json.dumps(record)))
+    message = json.dumps(record)
+    assert len(message.encode()) == jc.MESSAGE_MAX_BYTES
+    journal.set([_entry(1, message=message)])
+    assert _run(jc, spool, journal)[0] == 0
+    row = _rows(spool)[-1]
+    assert row["record"] == record and "message_truncated" not in row
+
+
+def test_the_cap_is_the_shims_own_log_size():
+    with open(os.path.join(paths.node_dir(), "shim", "guard.sh.in")) as fh:
+        shim = fh.read()
+    with open(COPY_SOURCE) as fh:
+        copy_text = fh.read()
+    import re
+    size = re.search(r"^SG_LOG_SIZE=(\d+)$", shim, re.M).group(1)
+    assert "MESSAGE_MAX_BYTES = %s\n" % size in copy_text
 
 
 @pytest.mark.parametrize("before, torn", [
@@ -318,6 +427,25 @@ def test_a_message_the_decoder_recurses_on_is_kept_unparsed(
     assert rows[2]["record"]["n"] == 2, "the next entry is copied"
 
 
+@pytest.mark.parametrize("depth", [63, 65, 990, 991, 992])
+def test_a_deeply_nested_record_never_stalls_the_copy(
+        jc, spool, journal, depth):
+    """A record the decoder accepts can still be too deep for the encoder to
+    write back: the run raised RecursionError, saved no position, and every
+    later run stalled on that entry. Run end to end through main()."""
+    message = '{"a": ' + "[" * (depth - 1) + "]" * (depth - 1) + "}"
+    assert len(message.encode()) <= jc.MESSAGE_MAX_BYTES
+    journal.set([_entry(1, message=message), _entry(2)])
+    assert jc.main(["--spool", spool, "--journalctl", journal.path,
+                    "--timeout", "10"]) == 0
+    assert _state(spool)["cursor"] == "s=abc;i=2"
+    row = _rows(spool)[1]
+    if depth > jc.MAX_RECORD_DEPTH:
+        assert row["unparsed"] is True and row["message"] == message
+    else:
+        assert "unparsed" not in row and "record" in row
+
+
 def test_a_failed_journal_read_is_exit_2_and_saves_nothing(jc, spool, journal):
     journal.set([_entry(1)])
     assert _run(jc, spool, journal)[0] == 0
@@ -335,6 +463,58 @@ def test_a_read_past_its_bound_is_exit_2_and_saves_nothing(jc, spool, journal):
     assert code == 2 and "timed out" in err
     assert _rows(spool) == []
     assert not os.path.exists(os.path.join(spool, "layer1-copy.state"))
+
+
+def test_a_backlog_past_the_deadline_is_copied_across_runs(
+        jc, spool, journal):
+    """#328: a read that outlasted --timeout saved nothing, so a backlog too
+    large for one run stalled every run. The run now keeps what it read,
+    and the next reads on from there."""
+    entries = [_entry(n) for n in range(1, 6)]
+    journal.set(entries, stall_after=3)
+    code, out, err = _run(jc, spool, journal, timeout=2)
+    assert (code, err) == (0, "")
+    assert "3 record(s) copied" in out and "stopped at the time limit" in out
+    assert [r["cursor"] for r in _rows(spool) if "cursor" in r] == [
+        "s=abc;i=1", "s=abc;i=2", "s=abc;i=3"]
+    state = _state(spool)
+    assert state["cursor"] == "s=abc;i=3"
+    assert state["checked_through"] == _at(1765, 3), \
+        "read through the last entry copied, not the run's start"
+    journal.set(entries)
+    assert _run(jc, spool, journal)[0] == 0
+    assert [r["cursor"] for r in _rows(spool) if "cursor" in r] == [
+        "s=abc;i=%d" % n for n in range(1, 6)], "no repeat, nothing skipped"
+
+
+def test_a_read_that_fails_part_way_keeps_what_it_read(jc, spool, journal):
+    journal.set([_entry(1), _entry(2)], fail_after=True)
+    code, _out, err = _run(jc, spool, journal)
+    assert code == 2 and "exited 1" in err
+    assert "2 record(s) were copied before it" in err
+    assert _state(spool)["cursor"] == "s=abc;i=2"
+    assert [r["cursor"] for r in _rows(spool) if "cursor" in r] == [
+        "s=abc;i=1", "s=abc;i=2"]
+
+
+def test_each_batch_is_written_and_its_position_saved(
+        jc, spool, journal, monkeypatch):
+    """A batch bounds what a run holds in memory: rows are written, and the
+    position saved after them, every BATCH_ENTRIES entries."""
+    monkeypatch.setattr(jc, "BATCH_ENTRIES", 2)
+    saved = []
+    real = jc.save_state
+
+    def save_state(fd, state):
+        saved.append(state["cursor"])
+        real(fd, state)
+
+    monkeypatch.setattr(jc, "save_state", save_state)
+    journal.set([_entry(n) for n in range(1, 6)])
+    code, out, _err = _run(jc, spool, journal)
+    assert code == 0 and "5 record(s) copied" in out
+    assert saved == ["s=abc;i=2", "s=abc;i=4", "s=abc;i=5"]
+    assert sum(1 for r in _rows(spool) if r.get("event")) == 1
 
 
 def test_a_missing_journalctl_is_exit_2(jc, spool, journal, tmp_path):
@@ -393,6 +573,55 @@ def test_the_copy_rotates_at_the_trails_bound(jc, spool, journal, monkeypatch):
     assert _run(jc, spool, journal)[0] == 0
     assert [r["cursor"] for r in _rows(spool)] == ["s=abc;i=2"]
     assert len(_rows(spool, "layer1-audit.jsonl.1")) == 2
+
+
+def test_a_rotation_that_deletes_a_generation_writes_down_its_span(
+        jc, spool, journal, monkeypatch):
+    """#326: any account can log under the tag, so a flood can rotate
+    earlier records out of both generations. The rotation that deletes the
+    older one now names what it held."""
+    monkeypatch.setattr(jc.reaper, "AUDIT_MAX_BYTES", 200)
+    journal.set([_entry(1)])
+    assert _run(jc, spool, journal)[0] == 0
+    journal.set([_entry(1), _entry(2)])
+    assert _run(jc, spool, journal)[0] == 0, "the first rotation: no .1 yet"
+    journal.set([_entry(n) for n in (1, 2, 3)])
+    assert _run(jc, spool, journal)[0] == 0, "under the bound again"
+    assert not any(r.get("event") == "discarded" for r in _rows(spool))
+    doomed = _rows(spool, "layer1-audit.jsonl.1")
+    # The generation opens with a coverage row, stamped with the run's time,
+    # which is later than any record's here; the span is the records'.
+    assert doomed[0]["event"] == "copy_started"
+    entries = [r for r in doomed if "cursor" in r]
+    assert entries
+    journal.set([_entry(n) for n in (1, 2, 3, 4)])
+    assert _run(jc, spool, journal)[0] == 0
+    first = _rows(spool)[0]
+    assert first["event"] == "discarded"
+    assert first["discarded_first_ts"] == entries[0]["ts"]
+    assert first["discarded_last_ts"] == entries[-1]["ts"]
+    assert first["discarded_first_ts"] <= first["discarded_last_ts"]
+    assert _rows(spool)[1]["cursor"] == "s=abc;i=4"
+
+
+def test_a_generation_that_cannot_be_read_is_still_written_down(jc, spool):
+    """The loss is recorded when its extent is unknown."""
+    with open(os.path.join(spool, "layer1-audit.jsonl.1"), "w") as fh:
+        fh.write("not a row\n")
+    with open(os.path.join(spool, "layer1-audit.jsonl"), "w") as fh:
+        fh.write("x" * 300 + "\n")
+    fd = os.open(spool, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        jc.reaper.AUDIT_MAX_BYTES, old = 200, jc.reaper.AUDIT_MAX_BYTES
+        try:
+            jc.append_rows(fd, [{"cursor": "s=abc;i=9"}])
+        finally:
+            jc.reaper.AUDIT_MAX_BYTES = old
+    finally:
+        os.close(fd)
+    first = _rows(spool)[0]
+    assert (first["event"], first["discarded_first_ts"],
+            first["discarded_last_ts"]) == ("discarded", None, None)
 
 
 def test_the_copy_and_its_state_are_0640(jc, spool, journal):

@@ -251,10 +251,12 @@ RELINK_KILL_AFTER_S = '@@timer.relink_kill_after_s@@'  # GENERATED from site.tom
 # The journal copy's own slot and read bound (ADR-0044). The slot is chosen
 # against the node's journal retention as well as its schedule: it must fire
 # at least twice within the shortest window measured. The bound is the
-# copy's own: journal_copy.py abandons a read that outlasts it and exits 2
-# with nothing saved. The unit's `timeout` sits past it by the two engine
-# constants below, the first for the write and sync that follow the read,
-# the second the grace before the copy is killed outright.
+# copy's own: journal_copy.py stops reading when it is reached, keeps every
+# entry it read and saves its position after them, so a backlog larger
+# than one run's read is copied across runs. The unit's `timeout` sits past
+# it by the two engine constants below, the first for the write and sync
+# that follow the read, the second the grace before the copy is killed
+# outright.
 JOURNAL_COPY_SLOT = '@@timer.journal_copy_on_calendar@@'  # GENERATED from site.toml:timer.journal_copy_on_calendar
 JOURNAL_COPY_TIMEOUT_S = '@@timer.journal_copy_timeout_s@@'  # GENERATED from site.toml:timer.journal_copy_timeout_s
 JOURNAL_COPY_WRITE_S = 15
@@ -564,19 +566,21 @@ Type=oneshot
 # copy and never a reaper poll. Copying from the reaper's ExecStartPre would
 # have bounded that delay, not removed it.
 #
-# journal_copy.py bounds its own read with --timeout and exits 2 with
-# nothing saved when the read outlasts it. The `timeout --kill-after` around
-# it is the backstop for a copy that hangs anywhere else, in a write or a
-# sync.
+# journal_copy.py bounds its own read with --timeout: at that time it stops
+# reading, writes the entries it read and saves its position after them,
+# and the next run reads on. The `timeout --kill-after` around it is the
+# backstop for a copy that hangs anywhere else, in a write or a sync.
 ExecStart={timeout} --kill-after={kill_after} {outer_timeout} {python3} {prefix}/journal_copy.py --spool {spool} --journalctl {journalctl} --timeout {read_timeout}
 # THREE exit codes of the copy's own, and two of them fail the unit:
 #
-#   0  copied, or nothing new
-#   2  the journal could not be read, or the read timed out. Nothing saved:
-#      the next run starts from the same position, or records a `gap` row
-#      if the journal rotated past it first.
+#   0  copied, or nothing new, or stopped at --timeout with the entries
+#      it read copied and its position saved after them
+#   2  the journal could not be read, or the read timed out before any
+#      entry arrived. Entries read before a failure are copied and their
+#      position saved; the next run starts after them, or records a `gap`
+#      row if the journal rotated past them first.
 #   4  UNRECORDED: the spool failed its check, or a write into it failed.
-#      Nothing saved.
+#      The position stays after the last batch written.
 #
 # `timeout` adds its own: 124 when it sent TERM, 137 when it killed.
 SuccessExitStatus=0

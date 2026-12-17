@@ -738,7 +738,7 @@ Four habits when reading it:
 because a monitored account cannot append to a root-owned file:
 
 ```sh
-journalctl -t walk-blocker -o json
+journalctl -t walk-blocker --all -o json
 ```
 
 **The copy**, `<spool_dir>/layer1-audit.jsonl`, is where Layer 1's records
@@ -771,7 +771,10 @@ Three habits when reading it:
   spool, or a crash before the sync) can also leave a partial row; the next
   run starts its rows on a new line, so the partial row sits alone on its
   line, and every row of that batch is copied again after it. Read line by
-  line and skip a line that is not JSON.
+  line and skip a line that is not JSON. A coverage row carries no
+  `cursor`: a run whose rows were written but whose position was not saved
+  writes its `copy_started` or `gap` row again on the next run, so two
+  such rows naming the same times are one event.
 - **Read the coverage rows first.** The first run writes one
   `"event": "copy_started"` row naming the oldest entry the journal still
   held, so the copy covers nothing before it. A `"event": "gap"` row says
@@ -782,12 +785,21 @@ Three habits when reading it:
   (§10). It detects only rotation of the whole journal: under
   `SplitMode=uid` a busy user's own file can rotate records away while
   another file still holds an older entry, and no row is written, so no
-  `gap` row does not prove nothing was lost.
+  `gap` row does not prove nothing was lost. A `"event": "discarded"` row
+  opens the file after a rotation that deleted the older generation,
+  `layer1-audit.jsonl.1`, and names the earliest record `ts` in the
+  first 256 KiB of that generation and the latest in its last 256 KiB
+  (`null` where they could not be read): the records between them are
+  gone from the spool. Any account can log under the tag, so a flood can force such a
+  rotation.
 
-The copy unit's own exit codes are `0` (copied, or nothing new), `2` (the
-journal could not be read, or the read timed out) and `4` (UNRECORDED: the
-spool failed its check or a write into it failed). Neither failure saves a
-position, so the next run starts from the same place.
+The copy unit's own exit codes are `0` (copied, or nothing new, or stopped
+at `journal_copy_timeout_s` with what it read copied), `2` (the journal
+could not be read, or the read timed out before any entry arrived) and `4`
+(UNRECORDED: the spool failed its check or a write into it failed). A run
+writes its rows and saves its position in batches of 1000 entries, so a
+failure part-way keeps every batch written before it, and a failed read
+keeps every entry it read; the next run starts after the last one saved.
 
 It carries three kinds of record:
 
@@ -897,7 +909,8 @@ a standing uncovered mount (ADR-0030) and standing coverage drift
 means only that nothing changed in it, not that nothing is uncovered or
 unlinked. Read `<spool_dir>/uncovered-mounts.state` and
 `<spool_dir>/linked-names.state` for the current sets. In the copy, quiet
-means quiet since its `copy_started` row, less any span a `gap` row names.
+means quiet since its `copy_started` row, less any span a `gap` or
+`discarded` row names.
 **What it does not mean** is that no unbounded walk ran. Every Layer 1
 bypass — an absolute path, a private `PATH`, a container, a batch script, a
 shell function, a second-level shell, a session that started before the

@@ -139,7 +139,7 @@ with the tool, the mount judgement and a uid stamped by journald rather
 than taken from the environment being audited:
 
 ```sh
-journalctl -t walk-blocker -o json
+journalctl -t walk-blocker --all -o json
 ```
 
 It exists because a block with no override gets routed around with `\find`,
