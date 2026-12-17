@@ -391,6 +391,25 @@ def test_a_message_the_decoder_recurses_on_is_kept_unparsed(
     assert rows[2]["record"]["n"] == 2, "the next entry is copied"
 
 
+@pytest.mark.parametrize("depth", [63, 65, 990, 991, 992])
+def test_a_deeply_nested_record_never_stalls_the_copy(
+        jc, spool, journal, depth):
+    """A record the decoder accepts can still be too deep for the encoder to
+    write back: the run raised RecursionError, saved no position, and every
+    later run stalled on that entry. Run end to end through main()."""
+    message = '{"a": ' + "[" * (depth - 1) + "]" * (depth - 1) + "}"
+    assert len(message.encode()) <= jc.MESSAGE_MAX_BYTES
+    journal.set([_entry(1, message=message), _entry(2)])
+    assert jc.main(["--spool", spool, "--journalctl", journal.path,
+                    "--timeout", "10"]) == 0
+    assert _state(spool)["cursor"] == "s=abc;i=2"
+    row = _rows(spool)[1]
+    if depth > jc.MAX_RECORD_DEPTH:
+        assert row["unparsed"] is True and row["message"] == message
+    else:
+        assert "unparsed" not in row and "record" in row
+
+
 def test_a_failed_journal_read_is_exit_2_and_saves_nothing(jc, spool, journal):
     journal.set([_entry(1)])
     assert _run(jc, spool, journal)[0] == 0

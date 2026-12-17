@@ -306,6 +306,32 @@ def _finite(text):
     return value
 
 
+# The deepest record a row keeps parsed. Python's encoder recurses once per
+# level, and a record the decoder accepted can still be too deep for it to
+# write back: one too deep failed the whole run, saved no position, and
+# stalled every later run on that entry. The shim's records are a few
+# levels deep; a deeper one is kept as text.
+MAX_RECORD_DEPTH = 64
+
+
+def _deeper_than(value, limit):
+    """Whether `value` nests containers more than `limit` levels deep,
+    measured without recursion."""
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            children = item.values()
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        if depth > limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
 def entry_row(entry):
     """The copied row for one journal entry."""
     row = {
@@ -335,6 +361,8 @@ def entry_row(entry):
         # nesting level, and any account can send a deeply nested MESSAGE.
         except (ValueError, RecursionError):
             parsed = None
+    if isinstance(parsed, dict) and _deeper_than(parsed, MAX_RECORD_DEPTH):
+        parsed = None
     if isinstance(parsed, dict):
         row["record"] = parsed
     else:
