@@ -255,13 +255,17 @@ def test_a_record_over_4096_bytes_is_copied_whole(jc, spool, journal):
     assert row["record"] == record
 
 
+@pytest.mark.parametrize("before, torn", [
+    ([{"cursor": "s=abc;i=1"}], '{"cursor": "s=abc;i=2", "rec'),
+    # A first row cut after one byte leaves a one-byte file.
+    ([], "{"),
+])
 def test_rows_after_a_torn_last_line_start_on_a_line_of_their_own(
-        jc, spool):
+        jc, spool, before, torn):
     """A short write (a full spool, or a crash before the sync) can leave a
     partial last line, and the next run copies the batch again."""
-    torn = '{"cursor": "s=abc;i=2", "rec'
     with open(os.path.join(spool, "layer1-audit.jsonl"), "w") as fh:
-        fh.write(json.dumps({"cursor": "s=abc;i=1"}) + "\n" + torn)
+        fh.write("".join(json.dumps(r) + "\n" for r in before) + torn)
     fd = os.open(spool, os.O_RDONLY | os.O_DIRECTORY)
     try:
         jc.append_rows(fd, [{"cursor": "s=abc;i=2"}, {"cursor": "s=abc;i=3"}])
@@ -272,7 +276,7 @@ def test_rows_after_a_torn_last_line_start_on_a_line_of_their_own(
     assert torn in lines, lines
     parsed = [json.loads(l) for l in lines if l != torn]
     assert [r["cursor"] for r in parsed] == [
-        "s=abc;i=1", "s=abc;i=2", "s=abc;i=3"], parsed
+        r["cursor"] for r in before] + ["s=abc;i=2", "s=abc;i=3"], parsed
 
 
 def test_the_oldest_entry_read_stops_at_the_first_line(jc, tmp_path):
