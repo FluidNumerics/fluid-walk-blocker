@@ -28,7 +28,8 @@ cursor it saved last time and appends one row per entry to
                dedups on this.
     record     the shim's own JSON object, parsed from `MESSAGE`
     message    instead of `record`, with `unparsed: true`, when `MESSAGE` is
-               not a JSON object -- logger(1) truncates a long one
+               not a JSON object -- logger(1) truncates a long one -- or
+               holds a number JSON cannot carry (NaN, Infinity, 1e999)
 
 Two rows say what span the file covers: `copy_started` on the first run (or
 after a state file that could not be read), naming the oldest entry the
@@ -60,6 +61,7 @@ Exit codes:
 
 import argparse
 import json
+import math
 import os
 import select
 import subprocess
@@ -219,6 +221,17 @@ def _number(value):
         return None
 
 
+def _refuse_constant(name):
+    raise ValueError("%s is not JSON" % name)
+
+
+def _finite(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("%s is not a finite number" % text)
+    return value
+
+
 def entry_row(entry):
     """The copied row for one journal entry."""
     row = {
@@ -231,7 +244,12 @@ def entry_row(entry):
     parsed = None
     if isinstance(message, str):
         try:
-            parsed = json.loads(message)
+            # Python's decoder accepts NaN, Infinity and an overflowing
+            # 1e999, and its encoder writes them back as tokens outside JSON,
+            # so a strict reader would refuse the whole file. Such a record
+            # is kept as text instead.
+            parsed = json.loads(message, parse_constant=_refuse_constant,
+                                parse_float=_finite)
         # RecursionError too: Python 3.9's decoder recurses once per
         # nesting level, and any account can send a deeply nested MESSAGE.
         except (ValueError, RecursionError):

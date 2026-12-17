@@ -242,6 +242,30 @@ def test_a_message_that_is_not_one_json_object_is_kept_unparsed(
     assert row["message"] == (message if expected is None else expected)
 
 
+@pytest.mark.parametrize("message", [
+    '{"action": "refused", "n": NaN}',
+    '{"action": "refused", "n": Infinity}',
+    '{"action": "refused", "n": -Infinity}',
+    '{"action": "refused", "n": 1e999}',
+])
+def test_a_record_with_a_number_json_cannot_carry_is_kept_unparsed(
+        jc, spool, journal, message):
+    """json.loads accepts these and json.dumps writes them back as tokens a
+    strict JSON reader refuses (#327). Every line of the copy must parse
+    strictly."""
+    journal.set([_entry(1, message=message), _entry(2)])
+    assert _run(jc, spool, journal)[0] == 0
+    with open(os.path.join(spool, "layer1-audit.jsonl")) as fh:
+        lines = fh.read().splitlines()
+
+    def strict(token):
+        raise ValueError(token)
+
+    rows = [json.loads(l, parse_constant=strict) for l in lines]
+    assert rows[1]["unparsed"] is True and rows[1]["message"] == message
+    assert rows[2]["record"]["n"] == 2
+
+
 def test_a_record_over_4096_bytes_is_copied_whole(jc, spool, journal):
     """journalctl prints a field over 4096 bytes as null without --all, and
     a shim record can run to 8 KiB."""
